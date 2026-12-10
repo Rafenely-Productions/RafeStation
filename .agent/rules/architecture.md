@@ -38,3 +38,10 @@ RafeStation.Host                RafeStation.App
 
 ## 4. Regla de Parada
 - Si un error de compilación se repite **2 veces**, **detenerse y reportar** la causa exacta y los detalles del fallo antes de realizar más intentos.
+
+## Git & PR Workflow
+- **Ramas cortas por tarea o fase:** crear siempre una rama dedicada siguiendo `feat/<scope>`, `fix/<scope>`, `chore/<scope>` o `docs/<scope>`.
+- **Prohibido trabajar o commitear directamente en `main`:** todo cambio debe vivir en una rama de trabajo mediante commits locales para revisión vía Pull Request.
+- **Prohibido ejecutar `git push` automático:** no realizar `git push` sin autorización explícita del usuario.
+- **Formato de commits:** seguir estrictamente *Conventional Commits* (`type(scope): description`).
+- **Verificación obligatoria antes de cada commit:** `dotnet test` debe terminar en verde con **0 errores y 0 warnings** antes de commitear.
