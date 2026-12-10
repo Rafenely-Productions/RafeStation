@@ -42,3 +42,10 @@
 - Ignorar siempre `bin/`, `obj/`, `.vs/` y `.git/`.
 - Ejecutar `dotnet build RafeStation.sln` y `dotnet test RafeStation.sln` al finalizar cada fase o cambio estructural verificando **0 errores y 0 warnings**.
 - **Regla de parada:** si un error de compilación o restauración se repite **2 veces**, detenerse de inmediato, reportar el error exacto con su contexto y esperar instrucciones en lugar de iterar a ciegas.
+
+## Git & PR Workflow
+- **Ramas cortas por tarea o fase:** trabajar siempre en una rama dedicada siguiendo las convenciones `feat/<scope>`, `fix/<scope>`, `chore/<scope>` o `docs/<scope>`.
+- **Prohibido trabajar o commitear directamente en `main`:** antes de editar cualquier archivo, crear y cambiar a la rama correspondiente. Todo trabajo se entrega mediante commits locales en la rama de trabajo para su revisión vía Pull Request.
+- **Prohibido ejecutar `git push` automático:** nunca hacer `git push` sin autorización explícita del usuario.
+- **Formato de commits:** usar estrictamente *Conventional Commits* (por ejemplo, `feat(core): ...`, `fix(host): ...`, `chore(ci): ...`, `docs(rules): ...`).
+- **Verificación obligatoria antes de cada commit:** ejecutar `dotnet test` (y `dotnet build RafeStation.sln`) en verde con **0 errores y 0 warnings** antes de crear cualquier commit.
