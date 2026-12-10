@@ -1,0 +1,58 @@
+html,
+body {
+    --maui-status-bar-safe-area-background: var(--rf-bg-canvas);
+}
+
+h1:focus {
+    outline: none;
+}
+
+.rs-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rf-space-4);
+}
+
+.rs-page-header h1 {
+    margin: 0;
+    font-size: var(--rf-text-2xl);
+    line-height: var(--rf-line-height-tight);
+    color: var(--rf-text-primary);
+}
+
+.rs-subtitle {
+    margin: var(--rf-space-2) 0 0;
+    color: var(--rf-text-secondary);
+    font-size: var(--rf-text-base);
+}
+
+#blazor-error-ui {
+    background: var(--rf-error-bg);
+    border-top: 1px solid var(--rf-error-border);
+    color: var(--rf-text-primary);
+    bottom: 0;
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: var(--rf-space-3) var(--rf-space-5);
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: var(--rf-space-4);
+    top: var(--rf-space-3);
+}
+
+.status-bar-safe-area {
+    display: flex;
+    position: sticky;
+    top: 0;
+    height: env(safe-area-inset-top, 0px);
+    background-color: var(--maui-status-bar-safe-area-background, transparent);
+    width: 100%;
+    z-index: 1;
+}

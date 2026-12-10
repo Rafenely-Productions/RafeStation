@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RafeStation.Contracts\RafeStation.Contracts.csproj" />
+    <ProjectReference Include="..\RafeStation.Core\RafeStation.Core.csproj" />
+  </ItemGroup>
+
+</Project>

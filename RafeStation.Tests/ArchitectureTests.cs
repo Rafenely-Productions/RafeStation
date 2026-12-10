@@ -1,0 +1,53 @@
+using System.Reflection;
+using Bunit;
+using Microsoft.AspNetCore.SignalR.Client;
+using NSubstitute;
+
+namespace RafeStation.Tests;
+
+public sealed class ArchitectureTests
+{
+    [Fact]
+    public void Contracts_ShouldHaveZeroProjectAndExternalNuGetReferences()
+    {
+        var contractsAssembly = Assembly.Load("RafeStation.Contracts");
+        var nonSystemReferences = contractsAssembly
+            .GetReferencedAssemblies()
+            .Select(r => r.Name)
+            .Where(name => !string.IsNullOrEmpty(name) && !name.StartsWith("System.", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Empty(nonSystemReferences);
+    }
+
+    [Fact]
+    public void Core_ShouldOnlyReferenceContractsAndSystemAssemblies()
+    {
+        var coreAssembly = Assembly.Load("RafeStation.Core");
+        var nonSystemReferences = coreAssembly
+            .GetReferencedAssemblies()
+            .Select(r => r.Name)
+            .Where(name => !string.IsNullOrEmpty(name) && !name.StartsWith("System.", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.All(
+            nonSystemReferences,
+            name => Assert.Equal("RafeStation.Contracts", name));
+    }
+
+    [Fact]
+    public async Task TestTooling_ShouldSupportSignalRClientBunitAndNSubstitute()
+    {
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        serviceProvider.GetService(typeof(string)).Returns("ready");
+        Assert.Equal("ready", serviceProvider.GetService(typeof(string)));
+
+        await using var bunitContext = new BunitContext();
+        Assert.NotNull(bunitContext.Services);
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl("http://localhost:5000/hubs/station")
+            .Build();
+        Assert.Equal(HubConnectionState.Disconnected, connection.State);
+    }
+}
