@@ -45,7 +45,7 @@
 
 ## Git & PR Workflow
 - **Ramas cortas por tarea o fase:** trabajar siempre en una rama dedicada siguiendo las convenciones `feat/<scope>`, `fix/<scope>`, `chore/<scope>` o `docs/<scope>`.
-- **Prohibido trabajar o commitear directamente en `main`:** antes de editar cualquier archivo, crear y cambiar a la rama correspondiente. Todo trabajo se entrega mediante commits locales en la rama de trabajo para su revisión vía Pull Request.
-- **Prohibido ejecutar `git push` automático:** nunca hacer `git push` sin autorización explícita del usuario.
+- **Prohibido trabajar, commitear o hacer `git push` directo en `main`:** antes de editar cualquier archivo, crear y cambiar a la rama correspondiente. Todo trabajo se entrega mediante commits en la rama de trabajo para su revisión vía Pull Request.
+- **`git push` a ramas de trabajo:** permitido únicamente hacia la rama dedicada actual (`feat/*`, `fix/*`, `chore/*`, `docs/*`) tras verificar la compilación y pruebas en verde; prohibido hacer `git push` directo a `main` o `--force` sin autorización explícita.
 - **Formato de commits:** usar estrictamente *Conventional Commits* (por ejemplo, `feat(core): ...`, `fix(host): ...`, `chore(ci): ...`, `docs(rules): ...`).
 - **Verificación obligatoria antes de cada commit:** ejecutar `dotnet test` (y `dotnet build RafeStation.sln`) en verde con **0 errores y 0 warnings** antes de crear cualquier commit.
