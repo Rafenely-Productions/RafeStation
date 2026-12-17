@@ -53,4 +53,83 @@ jobs:
 
       - name: Test Linux-compatible projects
         working-directory: RafeStation
-        run: dotnet test RafeStation.Tests/RafeStation.Tests.csproj --configuration Release --no-build --verbosity normal
+        run: >-
+          dotnet test RafeStation.Tests/RafeStation.Tests.csproj
+          --configuration Release
+          --no-build
+          --verbosity normal
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory ./TestResults
+          --collect:"XPlat Code Coverage"
+
+      - name: Cache ReportGenerator global tool
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet/tools
+          key: ${{ runner.os }}-dotnet-reportgenerator-globaltool-v1
+
+      - name: Publish test results and coverage summary
+        if: always()
+        working-directory: RafeStation
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Test Results"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          TRX_FILE="./TestResults/test-results.trx"
+          if [ -f "$TRX_FILE" ]; then
+            python3 - "$TRX_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          tree = ET.parse(sys.argv[1])
+          root = tree.getroot()
+          counters = next((e for e in root.iter() if e.tag.endswith("Counters")), None)
+
+          if counters is None:
+              print("No test counters found in `test-results.trx`.")
+          else:
+              total = int(counters.attrib.get("total", "0"))
+              passed = int(counters.attrib.get("passed", "0"))
+              failed = int(counters.attrib.get("failed", "0"))
+              executed = int(counters.attrib.get("executed", str(passed + failed)))
+              skipped = int(counters.attrib.get("notExecuted", str(max(0, total - executed))))
+              print(f"**Total:** {total} | **Passed:** {passed} | **Failed:** {failed} | **Skipped:** {skipped}")
+          PY
+          else
+            echo "_No \`test-results.trx\` file was generated._" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          COVERAGE_FILES="$( [ -d ./TestResults ] && find ./TestResults -type f -name 'coverage.cobertura.xml' || true )"
+          if [ -n "$COVERAGE_FILES" ]; then
+            export PATH="$HOME/.dotnet/tools:$PATH"
+            if ! command -v reportgenerator >/dev/null 2>&1; then
+              dotnet tool install --global dotnet-reportgenerator-globaltool
+            fi
+
+            reportgenerator \
+              -reports:"./TestResults/**/coverage.cobertura.xml" \
+              -targetdir:"./TestResults/CoverageReport" \
+              -reporttypes:"MarkdownSummaryGithub" \
+              -assemblyfilters:-RafeStation.Tests
+
+            if [ -f "./TestResults/CoverageReport/SummaryGithub.md" ]; then
+              cat "./TestResults/CoverageReport/SummaryGithub.md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "_No \`coverage.cobertura.xml\` file was generated._" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload TestResults artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: RafeStation/TestResults
+          retention-days: 7
