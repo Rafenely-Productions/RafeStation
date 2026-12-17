@@ -44,8 +44,17 @@
 - **Regla de parada:** si un error de compilación o restauración se repite **2 veces**, detenerse de inmediato, reportar el error exacto con su contexto y esperar instrucciones en lugar de iterar a ciegas.
 
 ## Git & PR Workflow
-- **Ramas cortas por tarea o fase:** trabajar siempre en una rama dedicada siguiendo las convenciones `feat/<scope>`, `fix/<scope>`, `chore/<scope>` o `docs/<scope>`.
-- **Prohibido trabajar, commitear o hacer `git push` directo en `main`:** antes de editar cualquier archivo, crear y cambiar a la rama correspondiente. Todo trabajo se entrega mediante commits en la rama de trabajo para su revisión vía Pull Request.
-- **`git push` a ramas de trabajo:** permitido únicamente hacia la rama dedicada actual (`feat/*`, `fix/*`, `chore/*`, `docs/*`) tras verificar la compilación y pruebas en verde; prohibido hacer `git push` directo a `main` o `--force` sin autorización explícita.
-- **Formato de commits:** usar estrictamente *Conventional Commits* (por ejemplo, `feat(core): ...`, `fix(host): ...`, `chore(ci): ...`, `docs(rules): ...`).
-- **Verificación obligatoria antes de cada commit:** ejecutar `dotnet test` (y `dotnet build RafeStation.sln`) en verde con **0 errores y 0 warnings** antes de crear cualquier commit.
+
+### Permitido para el agente
+1. **Ramas de trabajo:** Antes de editar archivos, verificar que `main` esté actualizada y crear una rama corta con prefijo semántico (`feat/<scope>`, `fix/<scope>`, `chore/<scope>`, `docs/<scope>`).
+2. **Commits locales:** Usar *Conventional Commits* únicamente tras validar `dotnet build --configuration Release -warnaserror` y `dotnet test` con 0 errores y 0 warnings.
+3. **Publicación de rama:** Hacer `git push -u origin <rama-de-trabajo>` únicamente sobre la rama dedicada de la tarea actual.
+4. **Creación de Pull Request:** Abrir el PR hacia `main` usando GitHub CLI (`gh pr create --base main --title "<tipo>(<scope>): <resumen>" --body-file ...`) siguiendo la estructura de `.github/pull_request_template.md`, incluyendo resumen de cambios por capa y evidencia exacta de `dotnet build` / `dotnet test`.
+   - Si el cambio se detuvo por bloqueo o requiere revisión intermedia, abrirlo obligatoriamente con `--draft`.
+   - Si ya existe un PR abierto para la rama actual, solo hacer `git push` de los nuevos commits y actualizar el resumen con `gh pr edit` si cambió el alcance.
+5. **Entrega:** Al crear el PR, devolver al desarrollador la URL directa del PR y detenerse.
+
+### Prohibido terminantemente para el agente
+- Nunca trabajar, commitear ni hacer `git push` directo sobre `main`.
+- Nunca usar `git push --force` ni `git push --force-with-lease` sin autorización explícita.
+- Nunca ejecutar `gh pr merge`, aprobar PRs ni modificar reglas de protección de ramas.
