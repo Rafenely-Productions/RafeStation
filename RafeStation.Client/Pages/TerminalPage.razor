@@ -1,0 +1,370 @@
+@page "/terminal"
+@implements IDisposable
+
+@inject IStationClient StationClient
+@inject IAppFeedbackService FeedbackService
+
+<section class="rs-terminal-page">
+    <header class="rs-page-header">
+        <div class="rs-page-title-group">
+            <h1 class="rs-page-title">Terminal remota</h1>
+            <p class="rs-page-subtitle">Ejecuta comandos en streaming sobre tus nodos administrados.</p>
+        </div>
+
+        <div class="rs-page-header-actions">
+            <ConnectionStatusBadge State="@StationClient.State" />
+            <button type="button"
+                    class="rs-btn-secondary"
+                    data-testid="terminal-refresh-nodes-btn"
+                    @onclick="LoadNodesAsync"
+                    disabled="@(_isLoadingNodes || _isRunning)">
+                @(_isLoadingNodes ? "Cargando..." : "Recargar nodos")
+            </button>
+        </div>
+    </header>
+
+    <form class="rs-card rs-terminal-form" data-testid="terminal-form" @onsubmit="ExecuteCommandAsync" @onsubmit:preventDefault>
+        <div class="rs-form-grid">
+            <div class="rs-field">
+                <label class="rs-label" for="rs-term-node">Nodo</label>
+                @if (_nodes.Count > 0)
+                {
+                    <select id="rs-term-node"
+                            data-testid="terminal-node-select"
+                            class="rs-input"
+                            @bind="_selectedNodeId"
+                            disabled="@_isRunning">
+                        @foreach (var node in _nodes)
+                        {
+                            <option value="@node.Id">@node.Name (@node.Status)</option>
+                        }
+                    </select>
+                }
+                else
+                {
+                    <input id="rs-term-node"
+                           data-testid="terminal-node-select"
+                           class="rs-input"
+                           type="text"
+                           placeholder="Ej. ubuntu-hub"
+                           @bind="_selectedNodeId"
+                           @bind:event="oninput"
+                           disabled="@_isRunning" />
+                }
+            </div>
+
+            <div class="rs-field">
+                <label class="rs-label" for="rs-term-cwd">Directorio (opcional)</label>
+                <input id="rs-term-cwd"
+                       data-testid="terminal-cwd-input"
+                       class="rs-input rs-mono"
+                       type="text"
+                       placeholder="/home/ubuntu/workspace"
+                       @bind="_workingDirectory"
+                       @bind:event="oninput"
+                       disabled="@_isRunning" />
+            </div>
+        </div>
+
+        <div class="rs-command-row">
+            <div class="rs-field rs-command-field">
+                <label class="rs-label" for="rs-term-cmd">Comando</label>
+                <input id="rs-term-cmd"
+                       data-testid="terminal-command-input"
+                       class="rs-input rs-mono"
+                       type="text"
+                       placeholder="Ej. uname -a && uptime"
+                       @bind="_command"
+                       @bind:event="oninput"
+                       disabled="@_isRunning" />
+            </div>
+
+            <div class="rs-command-actions">
+                <button type="submit"
+                        class="rs-btn-primary"
+                        data-testid="terminal-run-btn"
+                        disabled="@(_isRunning || string.IsNullOrWhiteSpace(_command))">
+                    @(_isRunning ? "Ejecutando..." : "Ejecutar")
+                </button>
+
+                <button type="button"
+                        class="rs-btn-danger"
+                        data-testid="terminal-cancel-btn"
+                        @onclick="CancelExecution"
+                        disabled="@(!_isRunning)">
+                    Cancelar
+                </button>
+
+                <button type="button"
+                        class="rs-btn-secondary"
+                        data-testid="terminal-clear-btn"
+                        @onclick="ClearOutput"
+                        disabled="@_isRunning">
+                    Limpiar
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <section class="rs-console-panel" aria-label="Salida de terminal">
+        <div class="rs-console-bar">
+            <span class="rs-console-label" data-testid="terminal-status">
+                @if (_isRunning)
+                {
+                    <span>Ejecutando en <code>@_selectedNodeId</code>...</span>
+                }
+                else if (_wasCancelled)
+                {
+                    <span>Ejecución cancelada</span>
+                }
+                else if (!string.IsNullOrWhiteSpace(_lastCommand))
+                {
+                    <span>Último comando: <code>@_lastCommand</code></span>
+                }
+                else
+                {
+                    <span>Listo para ejecutar comandos</span>
+                }
+            </span>
+
+            @if (_exitCode.HasValue)
+            {
+                <span class="rs-exit-badge @(_exitCode.Value == 0 ? "rs-exit-badge--ok" : "rs-exit-badge--fail")"
+                      data-testid="terminal-exit-code">
+                    Exit code: @_exitCode.Value
+                </span>
+            }
+            else if (_wasCancelled)
+            {
+                <span class="rs-exit-badge rs-exit-badge--warn" data-testid="terminal-cancelled-badge">
+                    Cancelado
+                </span>
+            }
+        </div>
+
+        <pre class="rs-console-output" data-testid="terminal-output">@if (_chunks.Count == 0){<span class="rs-console-placeholder">La salida estándar y de error aparecerá aquí en tiempo real.</span>}else{@foreach (var chunk in _chunks){<span class="@(chunk.IsError ? "rs-term-stderr" : "rs-term-stdout")" data-stream="@(chunk.IsError ? "stderr" : "stdout")">@chunk.Text</span>}}</pre>
+    </section>
+</section>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly List<OutputSegment> _chunks = [];
+
+    private IReadOnlyList<NodeInfoDto> _nodes = [];
+    private CancellationTokenSource? _executionCts;
+    private string _selectedNodeId = string.Empty;
+    private string _workingDirectory = string.Empty;
+    private string _command = string.Empty;
+    private string? _lastCommand;
+    private string? _currentExecutionId;
+    private int? _exitCode;
+    private bool _isLoadingNodes;
+    private bool _isRunning;
+    private bool _wasCancelled;
+    private bool _disposed;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
+        await LoadNodesAsync();
+    }
+
+    private async Task LoadNodesAsync()
+    {
+        if (_isLoadingNodes)
+        {
+            return;
+        }
+
+        _isLoadingNodes = true;
+
+        try
+        {
+            var nodes = await StationClient.GetNodesAsync(_disposeCts.Token);
+            _nodes = nodes ?? [];
+            if (string.IsNullOrWhiteSpace(_selectedNodeId) && _nodes.Count > 0)
+            {
+                _selectedNodeId = (_nodes.FirstOrDefault(n => n.Status == NodeStatus.Online) ?? _nodes[0]).Id;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch
+        {
+            // Keep terminal usable even if initial node discovery fails.
+        }
+        finally
+        {
+            _isLoadingNodes = false;
+        }
+    }
+
+    private async Task ExecuteCommandAsync()
+    {
+        if (_isRunning)
+        {
+            return;
+        }
+
+        var command = _command.Trim();
+        var nodeId = _selectedNodeId.Trim();
+
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            FeedbackService.ShowWarning("Escribe un comando antes de ejecutar.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            FeedbackService.ShowWarning("Selecciona un nodo de destino.");
+            return;
+        }
+
+        _chunks.Clear();
+        _exitCode = null;
+        _wasCancelled = false;
+        _currentExecutionId = null;
+        _lastCommand = command;
+        _isRunning = true;
+
+        var executionCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        _executionCts = executionCts;
+
+        try
+        {
+            var request = new TerminalCommandRequest(
+                NodeId: nodeId,
+                Command: command,
+                WorkingDirectory: string.IsNullOrWhiteSpace(_workingDirectory) ? null : _workingDirectory.Trim());
+
+            await foreach (var chunk in StationClient
+                .ExecuteTerminalCommandAsync(request, executionCts.Token)
+                .WithCancellation(executionCts.Token))
+            {
+                if (!string.IsNullOrWhiteSpace(chunk.ExecutionId))
+                {
+                    _currentExecutionId = chunk.ExecutionId;
+                }
+
+                if (!string.IsNullOrEmpty(chunk.Text))
+                {
+                    _chunks.Add(new OutputSegment(chunk.Text, chunk.IsError));
+                }
+
+                if (chunk.IsCompleted)
+                {
+                    _exitCode = chunk.ExitCode;
+                }
+
+                await SafeStateHasChangedAsync();
+            }
+        }
+        catch (OperationCanceledException) when (!_disposeCts.IsCancellationRequested)
+        {
+            _wasCancelled = true;
+            _chunks.Add(new OutputSegment("\n[Ejecución cancelada por el usuario]\n", IsError: true));
+            FeedbackService.ShowWarning("Ejecución de terminal cancelada.");
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            _chunks.Add(new OutputSegment($"\n[Error] {ex.Message}\n", IsError: true));
+            FeedbackService.ShowError($"Error al ejecutar comando: {ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_executionCts, executionCts))
+            {
+                _executionCts = null;
+            }
+
+            executionCts.Dispose();
+            _isRunning = false;
+            await SafeStateHasChangedAsync();
+        }
+    }
+
+    private void CancelExecution()
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+
+        _wasCancelled = true;
+        _executionCts?.Cancel();
+
+        if (!string.IsNullOrWhiteSpace(_currentExecutionId))
+        {
+            var executionId = _currentExecutionId;
+            _ = CancelRemoteExecutionSafeAsync(executionId);
+        }
+    }
+
+    private async Task CancelRemoteExecutionSafeAsync(string executionId)
+    {
+        try
+        {
+            await StationClient.CancelTerminalCommandAsync(executionId, _disposeCts.Token);
+        }
+        catch
+        {
+            // Stream cancellation already terminates the command server-side.
+        }
+    }
+
+    private void ClearOutput()
+    {
+        if (_isRunning)
+        {
+            return;
+        }
+
+        _chunks.Clear();
+        _exitCode = null;
+        _wasCancelled = false;
+        _lastCommand = null;
+    }
+
+    private void HandleConnectionStateChanged(StationConnectionState state)
+    {
+        _ = SafeStateHasChangedAsync();
+    }
+
+    private async Task SafeStateHasChangedAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore late render after teardown.
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        StationClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+        _executionCts?.Cancel();
+        _executionCts?.Dispose();
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+
+    private sealed record OutputSegment(string Text, bool IsError);
+}

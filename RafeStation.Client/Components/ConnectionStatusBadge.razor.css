@@ -1,0 +1,53 @@
+.rs-conn-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rf-space-2);
+    padding: var(--rf-space-1) var(--rf-space-3);
+    border-radius: var(--rf-radius-full);
+    font-size: var(--rf-text-xs);
+    font-weight: 600;
+    border: 1px solid var(--rf-border-subtle);
+    background-color: var(--rf-bg-surface-elevated);
+    color: var(--rf-text-secondary);
+    white-space: nowrap;
+}
+
+.rs-conn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--rf-radius-full);
+    background-color: var(--rf-text-muted);
+    flex-shrink: 0;
+}
+
+.rs-conn-badge--connected {
+    border-color: var(--rf-success-border);
+    background-color: var(--rf-success-bg);
+    color: var(--rf-success);
+}
+
+.rs-conn-badge--connected .rs-conn-dot {
+    background-color: var(--rf-success);
+}
+
+.rs-conn-badge--connecting,
+.rs-conn-badge--reconnecting {
+    border-color: var(--rf-warning-border);
+    background-color: var(--rf-warning-bg);
+    color: var(--rf-warning);
+}
+
+.rs-conn-badge--connecting .rs-conn-dot,
+.rs-conn-badge--reconnecting .rs-conn-dot {
+    background-color: var(--rf-warning);
+}
+
+.rs-conn-badge--disconnected {
+    border-color: var(--rf-error-border);
+    background-color: var(--rf-error-bg);
+    color: var(--rf-error);
+}
+
+.rs-conn-badge--disconnected .rs-conn-dot {
+    background-color: var(--rf-error);
+}

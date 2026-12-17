@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RafeStation.Contracts\RafeStation.Contracts.csproj" />
+    <ProjectReference Include="..\RafeStation.Core\RafeStation.Core.csproj" />
+    <ProjectReference Include="..\..\Rafenely.UI.Foundation\src\Rafenely.UI.Foundation\Rafenely.UI.Foundation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RafeStation.Tests" />
+  </ItemGroup>
+
+</Project>

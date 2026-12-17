@@ -1,0 +1,40 @@
+.rs-state-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--rf-space-1) var(--rf-space-2);
+    border-radius: var(--rf-radius-full);
+    font-size: var(--rf-text-xs);
+    font-weight: 600;
+    border: 1px solid var(--rf-border-subtle);
+    white-space: nowrap;
+}
+
+.rs-state-badge--idle {
+    background-color: var(--rf-info-bg);
+    border-color: var(--rf-info-border);
+    color: var(--rf-info);
+}
+
+.rs-state-badge--running {
+    background-color: var(--rf-accent-subtle);
+    border-color: var(--rf-accent);
+    color: var(--rf-accent);
+}
+
+.rs-state-badge--waitingpermission {
+    background-color: var(--rf-warning-bg);
+    border-color: var(--rf-warning-border);
+    color: var(--rf-warning);
+}
+
+.rs-state-badge--completed {
+    background-color: var(--rf-success-bg);
+    border-color: var(--rf-success-border);
+    color: var(--rf-success);
+}
+
+.rs-state-badge--faulted {
+    background-color: var(--rf-error-bg);
+    border-color: var(--rf-error-border);
+    color: var(--rf-error);
+}

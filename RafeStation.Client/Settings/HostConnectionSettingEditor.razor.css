@@ -1,0 +1,103 @@
+.rs-host-settings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rf-space-4);
+}
+
+.rs-host-settings-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--rf-space-3);
+    flex-wrap: wrap;
+}
+
+.rs-host-settings-label {
+    font-size: var(--rf-text-sm);
+    color: var(--rf-text-secondary);
+}
+
+.rs-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--rf-space-4);
+}
+
+.rs-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rf-space-2);
+    min-width: 0;
+}
+
+.rs-label {
+    font-size: var(--rf-text-sm);
+    font-weight: 500;
+    color: var(--rf-text-primary);
+}
+
+.rs-input {
+    width: 100%;
+    min-height: 42px;
+    padding: var(--rf-space-2) var(--rf-space-3);
+    border-radius: var(--rf-radius-md);
+    border: 1px solid var(--rf-border-strong);
+    background-color: var(--rf-bg-input);
+    color: var(--rf-text-primary);
+    font-family: var(--rf-font-sans);
+    font-size: var(--rf-text-sm);
+    transition: border-color var(--rf-transition-fast);
+}
+
+.rs-input::placeholder {
+    color: var(--rf-text-muted);
+}
+
+.rs-input:focus {
+    outline: none;
+    border-color: var(--rf-border-focus);
+}
+
+.rs-host-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--rf-space-3);
+    flex-wrap: wrap;
+}
+
+.rs-btn-primary {
+    appearance: none;
+    border: none;
+    border-radius: var(--rf-radius-md);
+    min-height: 42px;
+    padding: var(--rf-space-2) var(--rf-space-5);
+    background-color: var(--rf-accent);
+    color: var(--rf-accent-contrast);
+    font-size: var(--rf-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--rf-transition-fast), opacity var(--rf-transition-fast);
+}
+
+.rs-btn-primary:hover:not(:disabled) {
+    background-color: var(--rf-accent-hover);
+}
+
+.rs-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.rs-check-summary {
+    font-size: var(--rf-text-xs);
+    line-height: var(--rf-line-height-normal);
+    word-break: break-word;
+}
+
+.rs-check-summary--ok {
+    color: var(--rf-success);
+}
+
+.rs-check-summary--error {
+    color: var(--rf-error);
+}

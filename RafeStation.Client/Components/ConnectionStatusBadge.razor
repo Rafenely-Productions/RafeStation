@@ -1,0 +1,25 @@
+<span class="rs-conn-badge rs-conn-badge--@StateKey"
+      data-connection-state="@State"
+      role="status"
+      aria-live="polite">
+    <span class="rs-conn-dot" aria-hidden="true"></span>
+    <span>@StateLabel</span>
+</span>
+
+@code {
+    /// <summary>
+    /// Gets or sets the current SignalR connection state to display.
+    /// </summary>
+    [Parameter]
+    public StationConnectionState State { get; set; }
+
+    private string StateKey => State.ToString().ToLowerInvariant();
+
+    private string StateLabel => State switch
+    {
+        StationConnectionState.Connected => "Conectado",
+        StationConnectionState.Connecting => "Conectando...",
+        StationConnectionState.Reconnecting => "Reconectando...",
+        _ => "Desconectado"
+    };
+}
