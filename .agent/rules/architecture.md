@@ -39,9 +39,19 @@ RafeStation.Host                RafeStation.App
 ## 4. Regla de Parada
 - Si un error de compilación se repite **2 veces**, **detenerse y reportar** la causa exacta y los detalles del fallo antes de realizar más intentos.
 
+
 ## Git & PR Workflow
-- **Ramas cortas por tarea o fase:** crear siempre una rama dedicada siguiendo `feat/<scope>`, `fix/<scope>`, `chore/<scope>` o `docs/<scope>`.
-- **Prohibido trabajar o commitear directamente en `main`:** todo cambio debe vivir en una rama de trabajo mediante commits locales para revisión vía Pull Request.
-- **Prohibido ejecutar `git push` automático:** no realizar `git push` sin autorización explícita del usuario.
-- **Formato de commits:** seguir estrictamente *Conventional Commits* (`type(scope): description`).
-- **Verificación obligatoria antes de cada commit:** `dotnet test` debe terminar en verde con **0 errores y 0 warnings** antes de commitear.
+
+### Permitido para el agente
+1. **Ramas de trabajo:** Antes de editar archivos, verificar que `main` esté actualizada y crear una rama corta con prefijo semántico (`feat/<scope>`, `fix/<scope>`, `chore/<scope>`, `docs/<scope>`).
+2. **Commits locales:** Usar *Conventional Commits* únicamente tras validar `dotnet build --configuration Release -warnaserror` y `dotnet test` con 0 errores y 0 warnings.
+3. **Publicación de rama:** Hacer `git push -u origin <rama-de-trabajo>` únicamente sobre la rama dedicada de la tarea actual.
+4. **Creación de Pull Request:** Abrir el PR hacia `main` usando GitHub CLI (`gh pr create --base main --title "<tipo>(<scope>): <resumen>" --body-file ...`) siguiendo la estructura de `.github/pull_request_template.md`, incluyendo resumen de cambios por capa y evidencia exacta de `dotnet build` / `dotnet test`.
+   - Si el cambio se detuvo por bloqueo o requiere revisión intermedia, abrirlo obligatoriamente con `--draft`.
+   - Si ya existe un PR abierto para la rama actual, solo hacer `git push` de los nuevos commits y actualizar el resumen con `gh pr edit` si cambió el alcance.
+5. **Entrega:** Al crear el PR, devolver al desarrollador la URL directa del PR y detenerse.
+
+### Prohibido terminantemente para el agente
+- Nunca trabajar, commitear ni hacer `git push` directo sobre `main`.
+- Nunca usar `git push --force` ni `git push --force-with-lease` sin autorización explícita.
+- Nunca ejecutar `gh pr merge`, aprobar PRs ni modificar reglas de protección de ramas.
