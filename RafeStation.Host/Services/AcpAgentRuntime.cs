@@ -452,11 +452,11 @@ public sealed class AcpAgentRuntime : IAgentRuntime, IAsyncDisposable
 
             if (!context.ReadLoopCts.IsCancellationRequested && !context.ActivePromptIds.IsEmpty)
             {
-                EmitEvent(context, AgentEventKind.Error, "ACP agent process exited unexpectedly.");
                 await UpdateSessionStateAsync(
                     context,
                     AgentSessionState.Faulted,
                     "ACP agent process exited unexpectedly.").ConfigureAwait(false);
+                EmitEvent(context, AgentEventKind.Error, "ACP agent process exited unexpectedly.");
             }
         }
         catch (OperationCanceledException) when (context.ReadLoopCts.IsCancellationRequested)
@@ -466,8 +466,8 @@ public sealed class AcpAgentRuntime : IAgentRuntime, IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "ACP read loop terminated with error for session {SessionId}.", context.SessionId);
-            EmitEvent(context, AgentEventKind.Error, $"ACP transport error: {ex.Message}");
             await UpdateSessionStateAsync(context, AgentSessionState.Faulted, ex.Message).ConfigureAwait(false);
+            EmitEvent(context, AgentEventKind.Error, $"ACP transport error: {ex.Message}");
         }
         finally
         {
@@ -560,8 +560,8 @@ public sealed class AcpAgentRuntime : IAgentRuntime, IAsyncDisposable
             if (hasError)
             {
                 var message = TryGetString(errorProp, "message") ?? errorProp.GetRawText();
-                EmitEvent(context, AgentEventKind.Error, message);
                 await UpdateSessionStateAsync(context, AgentSessionState.Idle, message).ConfigureAwait(false);
+                EmitEvent(context, AgentEventKind.Error, message);
             }
             else
             {
@@ -569,8 +569,8 @@ public sealed class AcpAgentRuntime : IAgentRuntime, IAsyncDisposable
                     ? TryGetString(resultProp, "stopReason") ?? "end_turn"
                     : "end_turn";
 
-                EmitEvent(context, AgentEventKind.TurnCompleted, stopReason);
                 await UpdateSessionStateAsync(context, AgentSessionState.Idle, lastError: null).ConfigureAwait(false);
+                EmitEvent(context, AgentEventKind.TurnCompleted, stopReason);
             }
         }
     }
@@ -759,8 +759,8 @@ public sealed class AcpAgentRuntime : IAgentRuntime, IAsyncDisposable
                 var stopReason = TryGetString(updateElement, "stopReason")
                                  ?? TryGetString(updateElement, "reason")
                                  ?? "end_turn";
-                EmitEvent(context, AgentEventKind.TurnCompleted, stopReason);
                 await UpdateSessionStateAsync(context, AgentSessionState.Idle, lastError: null).ConfigureAwait(false);
+                EmitEvent(context, AgentEventKind.TurnCompleted, stopReason);
                 break;
 
             case "error":
