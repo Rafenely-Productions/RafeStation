@@ -14,7 +14,7 @@ public sealed class ArchitectureTests
         var nonSystemReferences = contractsAssembly
             .GetReferencedAssemblies()
             .Select(r => r.Name)
-            .Where(name => !string.IsNullOrEmpty(name) && !name.StartsWith("System.", StringComparison.Ordinal))
+            .Where(name => !string.IsNullOrEmpty(name) && !IsSystemOrRuntimeFacadeAssembly(name))
             .ToArray();
 
         Assert.Empty(nonSystemReferences);
@@ -27,13 +27,19 @@ public sealed class ArchitectureTests
         var nonSystemReferences = coreAssembly
             .GetReferencedAssemblies()
             .Select(r => r.Name)
-            .Where(name => !string.IsNullOrEmpty(name) && !name.StartsWith("System.", StringComparison.Ordinal))
+            .Where(name => !string.IsNullOrEmpty(name) && !IsSystemOrRuntimeFacadeAssembly(name))
             .ToArray();
 
         Assert.All(
             nonSystemReferences,
             name => Assert.Equal("RafeStation.Contracts", name));
     }
+
+    private static bool IsSystemOrRuntimeFacadeAssembly(string assemblyName) =>
+        // Exclude BCL/runtime facades (Coverlet IL instrumentation injects a reference to netstandard during coverage runs).
+        assemblyName.StartsWith("System.", StringComparison.Ordinal)
+        || string.Equals(assemblyName, "netstandard", StringComparison.Ordinal)
+        || string.Equals(assemblyName, "mscorlib", StringComparison.Ordinal);
 
     [Fact]
     public void Client_ShouldNotReferenceHostOrMauiAssemblies()
