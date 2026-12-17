@@ -1,0 +1,306 @@
+@page "/rafenia"
+@implements IDisposable
+
+@inject IStationClient StationClient
+@inject IAppFeedbackService FeedbackService
+
+<section class="rs-rafenia-page">
+    <header class="rs-page-header">
+        <div class="rs-page-title-group">
+            <h1 class="rs-page-title">RafenIA</h1>
+            <p class="rs-page-subtitle">Asistente conversacional en streaming conectado al Host.</p>
+        </div>
+
+        <div class="rs-page-header-actions">
+            <ConnectionStatusBadge State="@StationClient.State" />
+            <button type="button"
+                    class="rs-btn-secondary"
+                    data-testid="rafenia-clear-btn"
+                    @onclick="ClearConversation"
+                    disabled="@(_messages.Count == 0 && !_isStreaming)">
+                Limpiar conversación
+            </button>
+        </div>
+    </header>
+
+    <div class="rs-rafenia-controls">
+        <div class="rs-control-field">
+            <label class="rs-label" for="rs-rafenia-engine">Motor</label>
+            <select id="rs-rafenia-engine"
+                    class="rs-select"
+                    data-testid="rafenia-engine-select"
+                    @bind="_preferredEngine"
+                    disabled="@_isStreaming">
+                <option value="">Automático</option>
+                @foreach (var engine in _availableEngines)
+                {
+                    <option value="@engine">@engine</option>
+                }
+            </select>
+        </div>
+
+        <label class="rs-checkbox-label">
+            <input type="checkbox"
+                   data-testid="rafenia-context-checkbox"
+                   @bind="_includeRafeNoteContext"
+                   disabled="@_isStreaming" />
+            <span>Incluir contexto RafeNote</span>
+        </label>
+    </div>
+
+    <div class="rs-chat-transcript" data-testid="rafenia-messages" aria-live="polite">
+        @if (_messages.Count == 0)
+        {
+            <div class="rs-chat-empty" data-testid="rafenia-empty">
+                Inicia una conversación con RafenIA para consultar el estado de tus nodos o pedir ayuda técnica.
+            </div>
+        }
+        else
+        {
+            @foreach (var message in _messages)
+            {
+                <article @key="message.Id"
+                         class="rs-chat-bubble @(message.IsUser ? "rs-chat-bubble--user" : "rs-chat-bubble--assistant")"
+                         data-role="@(message.IsUser ? "user" : "assistant")">
+                    <div class="rs-chat-bubble-head">
+                        <span class="rs-chat-author">@(message.IsUser ? "Tú" : "RafenIA")</span>
+
+                        <div class="rs-chat-badges">
+                            @if (!message.IsUser && !string.IsNullOrWhiteSpace(message.EngineUsed))
+                            {
+                                <span class="rs-engine-badge" data-testid="rafenia-engine-badge">
+                                    @message.EngineUsed
+                                </span>
+                            }
+
+                            @if (message.IsCancelled)
+                            {
+                                <span class="rs-status-badge rs-status-badge--warn" data-testid="rafenia-cancelled-badge">
+                                    Cancelado
+                                </span>
+                            }
+                            else if (message.IsStreaming)
+                            {
+                                <span class="rs-status-badge rs-status-badge--info">
+                                    Generando...
+                                </span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="rs-chat-content" data-testid="rafenia-message-content">@message.Content</div>
+                </article>
+            }
+        }
+    </div>
+
+    <form class="rs-composer" data-testid="rafenia-form" @onsubmit="SendQueryAsync" @onsubmit:preventDefault>
+        <textarea class="rs-composer-input"
+                  data-testid="rafenia-prompt-input"
+                  rows="2"
+                  placeholder="Pregunta a RafenIA..."
+                  @bind="_prompt"
+                  @bind:event="oninput"
+                  disabled="@_isStreaming"></textarea>
+
+        <div class="rs-composer-actions">
+            <button type="submit"
+                    class="rs-btn-primary"
+                    data-testid="rafenia-send-btn"
+                    disabled="@(_isStreaming || string.IsNullOrWhiteSpace(_prompt))">
+                @(_isStreaming ? "Respondiendo..." : "Enviar")
+            </button>
+
+            <button type="button"
+                    class="rs-btn-danger"
+                    data-testid="rafenia-cancel-btn"
+                    @onclick="CancelTurn"
+                    disabled="@(!_isStreaming)">
+                Cancelar
+            </button>
+        </div>
+    </form>
+</section>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly List<ChatMessage> _messages = [];
+
+    private IReadOnlyList<string> _availableEngines = [];
+    private CancellationTokenSource? _turnCts;
+    private string _preferredEngine = string.Empty;
+    private bool _includeRafeNoteContext;
+    private string _prompt = string.Empty;
+    private bool _isStreaming;
+    private bool _disposed;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
+        await LoadEnginesAsync();
+    }
+
+    private async Task LoadEnginesAsync()
+    {
+        try
+        {
+            var engines = await StationClient.GetRafenIAEnginesAsync(_disposeCts.Token);
+            _availableEngines = engines ?? [];
+        }
+        catch
+        {
+            // Engine listing is optional; "Automático" remains available.
+        }
+    }
+
+    private async Task SendQueryAsync()
+    {
+        if (_isStreaming)
+        {
+            return;
+        }
+
+        var prompt = _prompt.Trim();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            FeedbackService.ShowWarning("Escribe una consulta para RafenIA.");
+            return;
+        }
+
+        _prompt = string.Empty;
+        _messages.Add(new ChatMessage(isUser: true, content: prompt));
+        var assistantMessage = new ChatMessage(isUser: false, content: string.Empty)
+        {
+            IsStreaming = true
+        };
+        _messages.Add(assistantMessage);
+
+        _isStreaming = true;
+        var turnCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        _turnCts = turnCts;
+
+        try
+        {
+            var request = new RafenIAQueryRequest(
+                Prompt: prompt,
+                PreferredEngine: string.IsNullOrWhiteSpace(_preferredEngine) ? null : _preferredEngine.Trim(),
+                IncludeRafeNoteContext: _includeRafeNoteContext);
+
+            await foreach (var chunk in StationClient
+                .QueryRafenIAAsync(request, turnCts.Token)
+                .WithCancellation(turnCts.Token))
+            {
+                if (!string.IsNullOrEmpty(chunk.Content))
+                {
+                    assistantMessage.Content += chunk.Content;
+                }
+
+                if (!string.IsNullOrWhiteSpace(chunk.EngineUsed))
+                {
+                    assistantMessage.EngineUsed = chunk.EngineUsed;
+                }
+
+                await SafeStateHasChangedAsync();
+            }
+        }
+        catch (OperationCanceledException) when (!_disposeCts.IsCancellationRequested)
+        {
+            assistantMessage.IsCancelled = true;
+            FeedbackService.ShowWarning("Turno de RafenIA cancelado.");
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            assistantMessage.Content = string.IsNullOrEmpty(assistantMessage.Content)
+                ? $"Error: {ex.Message}"
+                : $"{assistantMessage.Content}\n\n[Error: {ex.Message}]";
+            FeedbackService.ShowError($"Error al consultar RafenIA: {ex.Message}");
+        }
+        finally
+        {
+            assistantMessage.IsStreaming = false;
+            if (ReferenceEquals(_turnCts, turnCts))
+            {
+                _turnCts = null;
+            }
+
+            turnCts.Dispose();
+            _isStreaming = false;
+            await SafeStateHasChangedAsync();
+        }
+    }
+
+    private void CancelTurn()
+    {
+        if (!_isStreaming)
+        {
+            return;
+        }
+
+        _turnCts?.Cancel();
+    }
+
+    private void ClearConversation()
+    {
+        if (_isStreaming)
+        {
+            _turnCts?.Cancel();
+        }
+
+        _messages.Clear();
+    }
+
+    private void HandleConnectionStateChanged(StationConnectionState state)
+    {
+        _ = SafeStateHasChangedAsync();
+    }
+
+    private async Task SafeStateHasChangedAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore late render during teardown.
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        StationClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+        _turnCts?.Cancel();
+        _turnCts?.Dispose();
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+
+    private sealed class ChatMessage
+    {
+        public ChatMessage(bool isUser, string content)
+        {
+            Id = Guid.NewGuid();
+            IsUser = isUser;
+            Content = content;
+        }
+
+        public Guid Id { get; }
+        public bool IsUser { get; }
+        public string Content { get; set; }
+        public string? EngineUsed { get; set; }
+        public bool IsStreaming { get; set; }
+        public bool IsCancelled { get; set; }
+    }
+}

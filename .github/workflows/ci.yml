@@ -39,6 +39,7 @@ jobs:
           dotnet restore RafeStation.Contracts/RafeStation.Contracts.csproj
           dotnet restore RafeStation.Core/RafeStation.Core.csproj
           dotnet restore RafeStation.Host/RafeStation.Host.csproj
+          dotnet restore RafeStation.Client/RafeStation.Client.csproj
           dotnet restore RafeStation.Tests/RafeStation.Tests.csproj
 
       - name: Build Linux-compatible projects (Release)
@@ -47,6 +48,7 @@ jobs:
           dotnet build RafeStation.Contracts/RafeStation.Contracts.csproj --configuration Release --no-restore -warnaserror
           dotnet build RafeStation.Core/RafeStation.Core.csproj --configuration Release --no-restore -warnaserror
           dotnet build RafeStation.Host/RafeStation.Host.csproj --configuration Release --no-restore -warnaserror
+          dotnet build RafeStation.Client/RafeStation.Client.csproj --configuration Release --no-restore -warnaserror
           dotnet build RafeStation.Tests/RafeStation.Tests.csproj --configuration Release --no-restore -warnaserror
 
       - name: Test Linux-compatible projects

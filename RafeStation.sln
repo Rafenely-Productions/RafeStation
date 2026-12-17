@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RafeStation.App", "RafeStat
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RafeStation.Tests", "RafeStation.Tests\RafeStation.Tests.csproj", "{0A7F49FF-DDCC-44A6-B00E-0A15A5A778B3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RafeStation.Client", "RafeStation.Client\RafeStation.Client.csproj", "{2934178A-0F1E-439A-9F10-C90D85794C37}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{0A7F49FF-DDCC-44A6-B00E-0A15A5A778B3}.Release|x64.Build.0 = Release|Any CPU
 		{0A7F49FF-DDCC-44A6-B00E-0A15A5A778B3}.Release|x86.ActiveCfg = Release|Any CPU
 		{0A7F49FF-DDCC-44A6-B00E-0A15A5A778B3}.Release|x86.Build.0 = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|x64.Build.0 = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Debug|x86.Build.0 = Debug|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|x64.ActiveCfg = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|x64.Build.0 = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|x86.ActiveCfg = Release|Any CPU
+		{2934178A-0F1E-439A-9F10-C90D85794C37}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

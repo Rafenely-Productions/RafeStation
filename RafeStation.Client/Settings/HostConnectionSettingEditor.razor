@@ -1,0 +1,156 @@
+@implements IDisposable
+
+@inject IPreferencesStore PreferencesStore
+@inject IStationClient StationClient
+@inject IAppFeedbackService FeedbackService
+
+<form class="rs-host-settings" @onsubmit="TestAndSaveAsync" @onsubmit:preventDefault>
+    <div class="rs-host-settings-status">
+        <span class="rs-host-settings-label">Estado actual</span>
+        <ConnectionStatusBadge State="@StationClient.State" />
+    </div>
+
+    <div class="rs-field-grid">
+        <div class="rs-field">
+            <label class="rs-label" for="rs-host-url">Host URL</label>
+            <input id="rs-host-url"
+                   data-testid="host-url-input"
+                   class="rs-input"
+                   type="url"
+                   autocomplete="url"
+                   placeholder="@StationPreferenceKeys.HostUrlPlaceholder"
+                   @bind="_hostUrl"
+                   @bind:event="oninput"
+                   disabled="@_isTesting" />
+        </div>
+
+        <div class="rs-field">
+            <label class="rs-label" for="rs-api-token">API Token</label>
+            <input id="rs-api-token"
+                   data-testid="api-token-input"
+                   class="rs-input"
+                   type="password"
+                   autocomplete="off"
+                   placeholder="Token Bearer de autenticación"
+                   @bind="_apiToken"
+                   @bind:event="oninput"
+                   disabled="@_isTesting" />
+        </div>
+    </div>
+
+    <div class="rs-host-actions">
+        <button type="submit"
+                data-testid="test-and-save-btn"
+                class="rs-btn-primary"
+                disabled="@_isTesting">
+            @(_isTesting ? "Probando conexión..." : "Probar y Guardar")
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(_lastCheckSummary))
+        {
+            <span class="rs-check-summary @(_lastCheckSucceeded ? "rs-check-summary--ok" : "rs-check-summary--error")"
+                  data-testid="host-check-summary">
+                @_lastCheckSummary
+            </span>
+        }
+    </div>
+</form>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    private string _hostUrl = string.Empty;
+    private string _apiToken = string.Empty;
+    private bool _isTesting;
+    private bool _lastCheckSucceeded;
+    private string? _lastCheckSummary;
+    private bool _disposed;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _hostUrl = PreferencesStore.Get(StationPreferenceKeys.HostUrl, string.Empty);
+        _apiToken = PreferencesStore.Get(StationPreferenceKeys.ApiToken, string.Empty);
+        StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
+    }
+
+    private async Task TestAndSaveAsync()
+    {
+        if (_isTesting)
+        {
+            return;
+        }
+
+        var trimmedUrl = _hostUrl.Trim();
+        var trimmedToken = _apiToken.Trim();
+
+        if (!SignalRStationClient.TryNormalizeBaseUri(trimmedUrl, out _, out var normalizedUrl, out var validationError))
+        {
+            _lastCheckSucceeded = false;
+            _lastCheckSummary = validationError;
+            FeedbackService.ShowError(validationError);
+            return;
+        }
+
+        _isTesting = true;
+        _lastCheckSummary = null;
+
+        try
+        {
+            var healthResult = await StationClient.CheckHealthAsync(normalizedUrl, _disposeCts.Token);
+            if (healthResult is null || healthResult.IsFailure)
+            {
+                var error = healthResult?.Error ?? "No se pudo verificar el estado de /health.";
+                _lastCheckSucceeded = false;
+                _lastCheckSummary = error;
+                FeedbackService.ShowError($"Error al probar conexión: {error}");
+                return;
+            }
+
+            _hostUrl = normalizedUrl;
+            _apiToken = trimmedToken;
+
+            PreferencesStore.Set(StationPreferenceKeys.HostUrl, normalizedUrl);
+            PreferencesStore.Set(StationPreferenceKeys.ApiToken, trimmedToken);
+
+            var hostLabel = healthResult.Value.NodeName ?? healthResult.Value.Service;
+
+            try
+            {
+                await StationClient.ConnectAsync(_disposeCts.Token);
+                _lastCheckSucceeded = true;
+                _lastCheckSummary = $"Conectado a {hostLabel} ({healthResult.Value.Status}).";
+                FeedbackService.ShowSuccess($"Conexión verificada y guardada: {hostLabel}.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _lastCheckSucceeded = false;
+                _lastCheckSummary = $"/health OK, pero falló SignalR: {ex.Message}";
+                FeedbackService.ShowWarning($"Configuración guardada y /health OK, pero falló SignalR: {ex.Message}");
+            }
+        }
+        finally
+        {
+            _isTesting = false;
+        }
+    }
+
+    private void HandleConnectionStateChanged(StationConnectionState state)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        StationClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

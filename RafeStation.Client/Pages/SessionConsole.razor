@@ -1,0 +1,627 @@
+@page "/session/{SessionId}"
+@implements IDisposable
+
+@inject IStationClient StationClient
+@inject IAppFeedbackService FeedbackService
+
+<section class="rs-console">
+    <header class="rs-console-header">
+        <div class="rs-console-title-row">
+            <a class="rs-back-link" href="/">← Estación</a>
+            <div class="rs-console-heading">
+                <h1 class="rs-console-title">@(_session?.Title ?? $"Sesión {SessionId}")</h1>
+                <div class="rs-console-meta">
+                    <code>@SessionId</code>
+                    @if (_session is not null)
+                    {
+                        <span>·</span>
+                        <span>@_session.Provider</span>
+                        <span>·</span>
+                        <span>@_session.NodeId</span>
+                        <span>·</span>
+                        <code class="rs-path-meta">@_session.WorkingDirectory</code>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="rs-console-actions">
+            <SessionStateBadge State="@_sessionState" />
+            <ConnectionStatusBadge State="@StationClient.State" />
+
+            @if (_streamEnded && !_isStreaming)
+            {
+                <button type="button"
+                        class="rs-btn-secondary"
+                        data-testid="reconnect-stream-btn"
+                        @onclick="RestartStream">
+                    Reconectar stream
+                </button>
+            }
+
+            <button type="button"
+                    class="rs-btn-danger"
+                    data-testid="cancel-turn-btn"
+                    @onclick="CancelTurnAsync"
+                    disabled="@(_isCancelling || _sessionState is AgentSessionState.Completed or AgentSessionState.Faulted)">
+                @(_isCancelling ? "Deteniendo..." : "Detener turno")
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_streamError))
+    {
+        <div class="rs-stream-error" role="alert" data-testid="stream-error">
+            <span>@_streamError</span>
+        </div>
+    }
+
+    <div class="rs-timeline" data-testid="session-events" aria-live="polite">
+        @if (_entries.Count == 0)
+        {
+            <div class="rs-empty-timeline">
+                @(_isStreaming ? "Escuchando eventos de la sesión..." : "Sin eventos registrados todavía.")
+            </div>
+        }
+        else
+        {
+            @foreach (var entry in _entries)
+            {
+                @switch (entry.Kind)
+                {
+                    case TimelineEntryKind.UserPrompt:
+                        <article @key="entry.Id" class="rs-entry rs-entry--user" data-event-kind="UserPrompt">
+                            <span class="rs-entry-tag">Tú</span>
+                            <div class="rs-entry-text">@entry.Text</div>
+                        </article>
+                        break;
+
+                    case TimelineEntryKind.TextDelta:
+                        <article @key="entry.Id" class="rs-entry rs-entry--text" data-event-kind="TextDelta">
+                            <span class="rs-entry-tag">Agente</span>
+                            <div class="rs-entry-text">@entry.Text</div>
+                        </article>
+                        break;
+
+                    case TimelineEntryKind.ThoughtDelta:
+                        <details @key="entry.Id" class="rs-thought-details" data-event-kind="ThoughtDelta">
+                            <summary class="rs-thought-summary">Pensamiento del agente</summary>
+                            <div class="rs-thought-body">@entry.Text</div>
+                        </details>
+                        break;
+
+                    case TimelineEntryKind.ToolCall:
+                        <article @key="entry.Id" class="rs-entry rs-entry--tool" data-event-kind="ToolCall">
+                            <span class="rs-entry-tag rs-entry-tag--tool">Herramienta</span>
+                            <pre class="rs-entry-code">@entry.Text</pre>
+                        </article>
+                        break;
+
+                    case TimelineEntryKind.TerminalOutput:
+                        <article @key="entry.Id" class="rs-entry rs-entry--terminal" data-event-kind="TerminalOutput">
+                            <span class="rs-entry-tag rs-entry-tag--terminal">Terminal</span>
+                            <pre class="rs-terminal-pre">@entry.Text</pre>
+                        </article>
+                        break;
+
+                    case TimelineEntryKind.PermissionRequired when entry.Permission is not null:
+                        var permission = entry.Permission;
+                        <article @key="entry.Id"
+                                 class="rs-permission-card @(entry.IsResolved ? "rs-permission-card--resolved" : string.Empty)"
+                                 data-event-kind="PermissionRequired"
+                                 data-permission-id="@permission.RequestId">
+                            <div class="rs-permission-head">
+                                <div>
+                                    <span class="rs-entry-tag rs-entry-tag--warning">Permiso requerido</span>
+                                    <h2 class="rs-permission-tool">@permission.ToolName</h2>
+                                </div>
+                                @if (entry.IsResolved)
+                                {
+                                    <span class="rs-permission-outcome" data-permission-status="@entry.ResolutionStatus">
+                                        @entry.ResolutionLabel
+                                    </span>
+                                }
+                            </div>
+
+                            <p class="rs-permission-desc">@permission.Description</p>
+
+                            @if (!string.IsNullOrWhiteSpace(permission.CommandOrPath))
+                            {
+                                <pre class="rs-permission-cmd">@permission.CommandOrPath</pre>
+                            }
+
+                            @if (!entry.IsResolved)
+                            {
+                                <div class="rs-permission-actions">
+                                    <button type="button"
+                                            class="rs-btn-approve"
+                                            data-permission-action="approve"
+                                            disabled="@entry.IsSubmitting"
+                                            @onclick="() => ResolvePermissionAsync(entry, approved: true, rememberForSession: false)">
+                                        Aprobar
+                                    </button>
+                                    <button type="button"
+                                            class="rs-btn-approve-session"
+                                            data-permission-action="approve-session"
+                                            disabled="@entry.IsSubmitting"
+                                            @onclick="() => ResolvePermissionAsync(entry, approved: true, rememberForSession: true)">
+                                        Aprobar en sesión
+                                    </button>
+                                    <button type="button"
+                                            class="rs-btn-deny"
+                                            data-permission-action="deny"
+                                            disabled="@entry.IsSubmitting"
+                                            @onclick="() => ResolvePermissionAsync(entry, approved: false, rememberForSession: false)">
+                                        Denegar
+                                    </button>
+                                </div>
+                            }
+                        </article>
+                        break;
+
+                    case TimelineEntryKind.TurnCompleted:
+                        <div @key="entry.Id" class="rs-turn-divider" data-event-kind="TurnCompleted">
+                            <span>Turno completado@(string.IsNullOrWhiteSpace(entry.Text) ? string.Empty : $" · {entry.Text}")</span>
+                        </div>
+                        break;
+
+                    case TimelineEntryKind.Error:
+                        <article @key="entry.Id" class="rs-entry rs-entry--error" data-event-kind="Error" role="alert">
+                            <span class="rs-entry-tag rs-entry-tag--error">Error</span>
+                            <div class="rs-entry-text">@entry.Text</div>
+                        </article>
+                        break;
+                }
+            }
+        }
+    </div>
+
+    <form class="rs-composer" data-testid="prompt-form" @onsubmit="SendPromptAsync" @onsubmit:preventDefault>
+        <textarea class="rs-composer-input"
+                  data-testid="prompt-input"
+                  rows="2"
+                  placeholder="Escribe un prompt para el agente..."
+                  @bind="_promptText"
+                  @bind:event="oninput"
+                  disabled="@_isSendingPrompt"></textarea>
+        <button type="submit"
+                class="rs-btn-primary"
+                data-testid="send-prompt-btn"
+                disabled="@(_isSendingPrompt || string.IsNullOrWhiteSpace(_promptText))">
+            @(_isSendingPrompt ? "Enviando..." : "Enviar")
+        </button>
+    </form>
+</section>
+
+@code {
+    private static readonly JsonSerializerOptions PermissionJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly List<TimelineEntry> _entries = [];
+
+    private CancellationTokenSource? _streamCts;
+    private string? _activeSessionId;
+    private AgentSessionDto? _session;
+    private AgentSessionState _sessionState = AgentSessionState.Idle;
+    private string _promptText = string.Empty;
+    private bool _isStreaming;
+    private bool _streamEnded;
+    private bool _isSendingPrompt;
+    private bool _isCancelling;
+    private string? _streamError;
+    private bool _disposed;
+
+    /// <summary>
+    /// Gets or sets the session identifier routed from <c>/session/{SessionId}</c>.
+    /// </summary>
+    [Parameter]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_activeSessionId, SessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _activeSessionId = SessionId;
+        _entries.Clear();
+        _streamError = null;
+        _streamEnded = false;
+
+        await LoadSessionMetadataAsync();
+        StartEventStream();
+    }
+
+    private async Task LoadSessionMetadataAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SessionId))
+        {
+            return;
+        }
+
+        try
+        {
+            var sessions = await StationClient.GetSessionsAsync(_disposeCts.Token);
+            _session = sessions?.FirstOrDefault(s => string.Equals(s.SessionId, SessionId, StringComparison.Ordinal));
+            if (_session is not null)
+            {
+                _sessionState = _session.State;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Ignore disposal cancellation.
+        }
+        catch
+        {
+            // Metadata lookup is best-effort; streaming will still proceed.
+        }
+    }
+
+    private void RestartStream()
+    {
+        StartEventStream();
+    }
+
+    private void StartEventStream()
+    {
+        CancelStreamCts();
+
+        if (string.IsNullOrWhiteSpace(SessionId) || _disposed)
+        {
+            return;
+        }
+
+        _streamCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        var streamToken = _streamCts.Token;
+        var targetSessionId = SessionId;
+
+        _ = RunStreamLoopAsync(targetSessionId, streamToken);
+    }
+
+    private async Task RunStreamLoopAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        _isStreaming = true;
+        _streamEnded = false;
+        _streamError = null;
+        await SafeStateHasChangedAsync();
+
+        try
+        {
+            await foreach (var agentEvent in StationClient
+                .StreamSessionEventsAsync(sessionId, cancellationToken)
+                .WithCancellation(cancellationToken))
+            {
+                AppendAgentEvent(agentEvent);
+                await SafeStateHasChangedAsync();
+            }
+
+            _streamEnded = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stream replaced or component disposed.
+        }
+        catch (Exception ex)
+        {
+            _streamError = $"Error en el stream de eventos: {ex.Message}";
+            _streamEnded = true;
+        }
+        finally
+        {
+            _isStreaming = false;
+            await SafeStateHasChangedAsync();
+        }
+    }
+
+    private void AppendAgentEvent(AgentEventDto agentEvent)
+    {
+        switch (agentEvent.Kind)
+        {
+            case AgentEventKind.TextDelta:
+                _sessionState = AgentSessionState.Running;
+                if (_entries.Count > 0 && _entries[^1].Kind == TimelineEntryKind.TextDelta)
+                {
+                    _entries[^1].Text += agentEvent.Content;
+                }
+                else
+                {
+                    _entries.Add(new TimelineEntry(TimelineEntryKind.TextDelta, agentEvent.Content));
+                }
+                break;
+
+            case AgentEventKind.ThoughtDelta:
+                _sessionState = AgentSessionState.Running;
+                if (_entries.Count > 0 && _entries[^1].Kind == TimelineEntryKind.ThoughtDelta)
+                {
+                    _entries[^1].Text += agentEvent.Content;
+                }
+                else
+                {
+                    _entries.Add(new TimelineEntry(TimelineEntryKind.ThoughtDelta, agentEvent.Content));
+                }
+                break;
+
+            case AgentEventKind.ToolCall:
+                _sessionState = AgentSessionState.Running;
+                _entries.Add(new TimelineEntry(TimelineEntryKind.ToolCall, agentEvent.Content));
+                break;
+
+            case AgentEventKind.TerminalOutput:
+                _sessionState = AgentSessionState.Running;
+                if (_entries.Count > 0 && _entries[^1].Kind == TimelineEntryKind.TerminalOutput)
+                {
+                    _entries[^1].Text += agentEvent.Content;
+                }
+                else
+                {
+                    _entries.Add(new TimelineEntry(TimelineEntryKind.TerminalOutput, agentEvent.Content));
+                }
+                break;
+
+            case AgentEventKind.PermissionRequired:
+                _sessionState = AgentSessionState.WaitingPermission;
+                var permission = ParsePermissionRequest(agentEvent);
+                _entries.Add(new TimelineEntry(TimelineEntryKind.PermissionRequired, agentEvent.Content, permission));
+                break;
+
+            case AgentEventKind.TurnCompleted:
+                _sessionState = AgentSessionState.Idle;
+                _entries.Add(new TimelineEntry(TimelineEntryKind.TurnCompleted, agentEvent.Content));
+                break;
+
+            case AgentEventKind.Error:
+                _entries.Add(new TimelineEntry(TimelineEntryKind.Error, agentEvent.Content));
+                break;
+        }
+    }
+
+    private PermissionRequestDto ParsePermissionRequest(AgentEventDto agentEvent)
+    {
+        if (!string.IsNullOrWhiteSpace(agentEvent.Content))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<PermissionRequestDto>(agentEvent.Content, PermissionJsonOptions);
+                if (parsed is not null && !string.IsNullOrWhiteSpace(parsed.RequestId))
+                {
+                    return parsed;
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to plain-text representation.
+            }
+        }
+
+        return new PermissionRequestDto(
+            RequestId: $"perm-{agentEvent.Sequence}",
+            SessionId: string.IsNullOrWhiteSpace(agentEvent.SessionId) ? SessionId : agentEvent.SessionId,
+            ToolName: "Acción solicitada",
+            Description: string.IsNullOrWhiteSpace(agentEvent.Content) ? "Aprobación requerida" : agentEvent.Content,
+            CommandOrPath: string.Empty,
+            RequestedAtUtc: agentEvent.TimestampUtc);
+    }
+
+    private async Task ResolvePermissionAsync(TimelineEntry entry, bool approved, bool rememberForSession)
+    {
+        if (entry.Permission is null || entry.IsSubmitting || entry.IsResolved)
+        {
+            return;
+        }
+
+        entry.IsSubmitting = true;
+        StateHasChanged();
+
+        try
+        {
+            var decision = new PermissionDecisionRequest(
+                SessionId: SessionId,
+                RequestId: entry.Permission.RequestId,
+                Approved: approved,
+                RememberForSession: rememberForSession);
+
+            await StationClient.ResolvePermissionAsync(decision, _disposeCts.Token);
+
+            entry.IsResolved = true;
+            entry.ResolutionStatus = approved
+                ? (rememberForSession ? "approved-session" : "approved")
+                : "denied";
+            entry.ResolutionLabel = approved
+                ? (rememberForSession ? "Aprobado en sesión" : "Aprobado")
+                : "Denegado";
+
+            var hasOtherPending = _entries.Any(e => e.Kind == TimelineEntryKind.PermissionRequired && !e.IsResolved);
+            if (!hasOtherPending)
+            {
+                _sessionState = approved ? AgentSessionState.Running : AgentSessionState.Idle;
+            }
+
+            if (approved)
+            {
+                FeedbackService.ShowSuccess(rememberForSession
+                    ? $"Permiso '{entry.Permission.ToolName}' aprobado para la sesión."
+                    : $"Permiso '{entry.Permission.ToolName}' aprobado.");
+            }
+            else
+            {
+                FeedbackService.ShowWarning($"Permiso '{entry.Permission.ToolName}' denegado.");
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            FeedbackService.ShowError($"Error al resolver permiso: {ex.Message}");
+        }
+        finally
+        {
+            entry.IsSubmitting = false;
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task CancelTurnAsync()
+    {
+        if (_isCancelling || string.IsNullOrWhiteSpace(SessionId))
+        {
+            return;
+        }
+
+        _isCancelling = true;
+
+        try
+        {
+            await StationClient.CancelTurnAsync(SessionId, _disposeCts.Token);
+            _sessionState = AgentSessionState.Idle;
+
+            foreach (var pending in _entries.Where(e => e.Kind == TimelineEntryKind.PermissionRequired && !e.IsResolved))
+            {
+                pending.IsResolved = true;
+                pending.ResolutionStatus = "cancelled";
+                pending.ResolutionLabel = "Cancelado";
+            }
+
+            FeedbackService.ShowInfo("Turno cancelado.");
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            FeedbackService.ShowError($"No se pudo detener el turno: {ex.Message}");
+        }
+        finally
+        {
+            _isCancelling = false;
+        }
+    }
+
+    private async Task SendPromptAsync()
+    {
+        if (_isSendingPrompt)
+        {
+            return;
+        }
+
+        var prompt = _promptText.Trim();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            FeedbackService.ShowWarning("Escribe un prompt antes de enviarlo.");
+            return;
+        }
+
+        _isSendingPrompt = true;
+
+        try
+        {
+            await StationClient.SendPromptAsync(new SendPromptRequest(SessionId, prompt), _disposeCts.Token);
+            _entries.Add(new TimelineEntry(TimelineEntryKind.UserPrompt, prompt));
+            _promptText = string.Empty;
+            _sessionState = AgentSessionState.Running;
+            FeedbackService.ShowSuccess("Prompt enviado al agente.");
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            FeedbackService.ShowError($"No se pudo enviar el prompt: {ex.Message}");
+        }
+        finally
+        {
+            _isSendingPrompt = false;
+        }
+    }
+
+    private void HandleConnectionStateChanged(StationConnectionState state)
+    {
+        _ = SafeStateHasChangedAsync();
+    }
+
+    private async Task SafeStateHasChangedAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore late update during teardown.
+        }
+    }
+
+    private void CancelStreamCts()
+    {
+        if (_streamCts is null)
+        {
+            return;
+        }
+
+        _streamCts.Cancel();
+        _streamCts.Dispose();
+        _streamCts = null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        StationClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+        CancelStreamCts();
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+
+    private enum TimelineEntryKind
+    {
+        UserPrompt,
+        TextDelta,
+        ThoughtDelta,
+        ToolCall,
+        TerminalOutput,
+        PermissionRequired,
+        TurnCompleted,
+        Error
+    }
+
+    private sealed class TimelineEntry
+    {
+        public TimelineEntry(TimelineEntryKind kind, string text, PermissionRequestDto? permission = null)
+        {
+            Id = Guid.NewGuid();
+            Kind = kind;
+            Text = text;
+            Permission = permission;
+        }
+
+        public Guid Id { get; }
+        public TimelineEntryKind Kind { get; }
+        public string Text { get; set; }
+        public PermissionRequestDto? Permission { get; }
+        public bool IsSubmitting { get; set; }
+        public bool IsResolved { get; set; }
+        public string? ResolutionStatus { get; set; }
+        public string? ResolutionLabel { get; set; }
+    }
+}

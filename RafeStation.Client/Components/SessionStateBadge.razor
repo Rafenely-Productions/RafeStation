@@ -1,0 +1,13 @@
+<span class="rs-state-badge rs-state-badge--@StateKey" data-session-state="@State">
+    @State.ToString()
+</span>
+
+@code {
+    /// <summary>
+    /// Gets or sets the agent session lifecycle state to display.
+    /// </summary>
+    [Parameter]
+    public AgentSessionState State { get; set; }
+
+    private string StateKey => State.ToString().ToLowerInvariant();
+}

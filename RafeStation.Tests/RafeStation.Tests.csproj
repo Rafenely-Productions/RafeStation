@@ -26,6 +26,7 @@
     <ProjectReference Include="..\RafeStation.Contracts\RafeStation.Contracts.csproj" />
     <ProjectReference Include="..\RafeStation.Core\RafeStation.Core.csproj" />
     <ProjectReference Include="..\RafeStation.Host\RafeStation.Host.csproj" />
+    <ProjectReference Include="..\RafeStation.Client\RafeStation.Client.csproj" />
   </ItemGroup>
 
 </Project>

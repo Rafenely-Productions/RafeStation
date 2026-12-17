@@ -1,0 +1,418 @@
+@page "/"
+@implements IDisposable
+
+@inject IStationClient StationClient
+@inject IAppFeedbackService FeedbackService
+@inject NavigationManager NavigationManager
+
+<section class="rs-home">
+    <header class="rs-home-header">
+        <div class="rs-home-title-group">
+            <h1 class="rs-home-title">Estación</h1>
+            <p class="rs-home-subtitle">
+                @if (!string.IsNullOrWhiteSpace(StationClient.HostUrl))
+                {
+                    <span>Host: <code>@StationClient.HostUrl</code></span>
+                }
+                else
+                {
+                    <span>Centro de comando de nodos y sesiones de agentes IA.</span>
+                }
+            </p>
+        </div>
+
+        <div class="rs-home-header-actions">
+            <ConnectionStatusBadge State="@StationClient.State" />
+            <button type="button"
+                    class="rs-btn-secondary"
+                    data-testid="refresh-station-btn"
+                    @onclick="RefreshAsync"
+                    disabled="@_isLoading">
+                @(_isLoading ? "Actualizando..." : "Actualizar")
+            </button>
+            <a class="rs-link-btn" href="/settings">Ajustes</a>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_loadError))
+    {
+        <div class="rs-alert-banner" role="alert" data-testid="station-error-banner">
+            <div class="rs-alert-body">
+                <strong>Sin conexión con el Host</strong>
+                <span>@_loadError</span>
+            </div>
+            <div class="rs-alert-actions">
+                <a class="rs-btn-secondary" href="/settings">Configurar Host</a>
+                <button type="button" class="rs-btn-primary" @onclick="RefreshAsync" disabled="@_isLoading">
+                    Reintentar
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="rs-home-layout">
+        <div class="rs-home-primary">
+            <section class="rs-card" aria-labelledby="rs-nodes-heading">
+                <div class="rs-card-header">
+                    <div>
+                        <h2 id="rs-nodes-heading" class="rs-card-title">Nodos</h2>
+                        <p class="rs-card-subtitle">Nodos administrados disponibles en el Host.</p>
+                    </div>
+                    <span class="rs-count-pill" data-testid="nodes-count">@_nodes.Count</span>
+                </div>
+
+                @if (_nodes.Count == 0)
+                {
+                    <p class="rs-empty-state" data-testid="nodes-empty">
+                        @(_isLoading ? "Cargando nodos..." : "No hay nodos registrados disponibles.")
+                    </p>
+                }
+                else
+                {
+                    <div class="rs-nodes-grid" data-testid="nodes-list">
+                        @foreach (var node in _nodes)
+                        {
+                            var isSelected = string.Equals(_selectedNodeId, node.Id, StringComparison.Ordinal);
+                            <article class="rs-node-card @(isSelected ? "rs-node-card--selected" : string.Empty)"
+                                     data-node-id="@node.Id"
+                                     @onclick="() => SelectNode(node.Id)">
+                                <div class="rs-node-top">
+                                    <div class="rs-node-identity">
+                                        <h3 class="rs-node-name">@node.Name</h3>
+                                        <span class="rs-node-meta">@node.Kind · @node.HostAddress</span>
+                                    </div>
+                                    <span class="rs-node-status rs-node-status--@node.Status.ToString().ToLowerInvariant()"
+                                          data-node-status="@node.Status">
+                                        @node.Status
+                                    </span>
+                                </div>
+
+                                @if (node.Capabilities is { Count: > 0 })
+                                {
+                                    <div class="rs-cap-list">
+                                        @foreach (var cap in node.Capabilities)
+                                        {
+                                            <span class="rs-cap-pill">@cap</span>
+                                        }
+                                    </div>
+                                }
+
+                                <span class="rs-node-seen">Último contacto: @node.LastSeenUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                            </article>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="rs-card" aria-labelledby="rs-sessions-heading">
+                <div class="rs-card-header">
+                    <div>
+                        <h2 id="rs-sessions-heading" class="rs-card-title">Sesiones activas y recientes</h2>
+                        <p class="rs-card-subtitle">Supervisa el estado y abre la consola interactiva en vivo.</p>
+                    </div>
+                    <span class="rs-count-pill" data-testid="sessions-count">@_sessions.Count</span>
+                </div>
+
+                @if (_sessions.Count == 0)
+                {
+                    <p class="rs-empty-state" data-testid="sessions-empty">
+                        @(_isLoading ? "Cargando sesiones..." : "Aún no hay sesiones registradas.")
+                    </p>
+                }
+                else
+                {
+                    <div class="rs-sessions-list" data-testid="sessions-list">
+                        @foreach (var session in _sessions)
+                        {
+                            <article class="rs-session-row" data-session-id="@session.SessionId">
+                                <div class="rs-session-info">
+                                    <div class="rs-session-head">
+                                        <h3 class="rs-session-title">@(string.IsNullOrWhiteSpace(session.Title) ? session.SessionId : session.Title)</h3>
+                                        <SessionStateBadge State="@session.State" />
+                                    </div>
+                                    <div class="rs-session-meta">
+                                        <span>@session.Provider</span>
+                                        <span>·</span>
+                                        <span>@session.NodeId</span>
+                                        <span>·</span>
+                                        <code class="rs-path-chip">@session.WorkingDirectory</code>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(session.LastError))
+                                    {
+                                        <p class="rs-session-error">@session.LastError</p>
+                                    }
+                                </div>
+
+                                <div class="rs-session-actions">
+                                    <span class="rs-session-time">@session.UpdatedAtUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                    <a class="rs-btn-secondary"
+                                       data-testid="open-session-@session.SessionId"
+                                       href="@($"/session/{Uri.EscapeDataString(session.SessionId)}")">
+                                        Abrir consola
+                                    </a>
+                                </div>
+                            </article>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <aside class="rs-home-sidebar">
+            <section class="rs-card" aria-labelledby="rs-create-session-heading">
+                <div class="rs-card-header">
+                    <div>
+                        <h2 id="rs-create-session-heading" class="rs-card-title">Nueva sesión</h2>
+                        <p class="rs-card-subtitle">Lanza un agente IA en un nodo y abre su consola.</p>
+                    </div>
+                </div>
+
+                <form class="rs-create-form" data-testid="create-session-form" @onsubmit="CreateSessionAsync" @onsubmit:preventDefault>
+                    <div class="rs-field">
+                        <label class="rs-label" for="rs-session-node">Nodo</label>
+                        @if (_nodes.Count > 0)
+                        {
+                            <select id="rs-session-node"
+                                    data-testid="create-session-node"
+                                    class="rs-input"
+                                    @bind="_selectedNodeId"
+                                    disabled="@_isCreatingSession">
+                                @foreach (var node in _nodes)
+                                {
+                                    <option value="@node.Id">@node.Name (@node.Status)</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input id="rs-session-node"
+                                   data-testid="create-session-node"
+                                   class="rs-input"
+                                   type="text"
+                                   placeholder="Ej. ubuntu-hub"
+                                   @bind="_selectedNodeId"
+                                   disabled="@_isCreatingSession" />
+                        }
+                    </div>
+
+                    <div class="rs-field">
+                        <label class="rs-label" for="rs-session-provider">Proveedor</label>
+                        <select id="rs-session-provider"
+                                data-testid="create-session-provider"
+                                class="rs-input"
+                                @bind="_selectedProvider"
+                                disabled="@_isCreatingSession">
+                            @foreach (var provider in Enum.GetValues<AgentProvider>())
+                            {
+                                <option value="@provider">@provider</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="rs-field">
+                        <label class="rs-label" for="rs-session-workdir">Directorio de trabajo</label>
+                        <input id="rs-session-workdir"
+                               data-testid="create-session-workdir"
+                               class="rs-input"
+                               type="text"
+                               placeholder="/home/ubuntu/repos"
+                               @bind="_workingDirectory"
+                               @bind:event="oninput"
+                               disabled="@_isCreatingSession" />
+                    </div>
+
+                    <div class="rs-field">
+                        <label class="rs-label" for="rs-session-title">Título (opcional)</label>
+                        <input id="rs-session-title"
+                               data-testid="create-session-title"
+                               class="rs-input"
+                               type="text"
+                               placeholder="Ej. Revisión de despliegue"
+                               @bind="_title"
+                               @bind:event="oninput"
+                               disabled="@_isCreatingSession" />
+                    </div>
+
+                    <div class="rs-field">
+                        <label class="rs-label" for="rs-session-prompt">Prompt inicial (opcional)</label>
+                        <textarea id="rs-session-prompt"
+                                  data-testid="create-session-prompt"
+                                  class="rs-input rs-textarea"
+                                  rows="2"
+                                  placeholder="Instrucción inicial para el agente..."
+                                  @bind="_initialPrompt"
+                                  @bind:event="oninput"
+                                  disabled="@_isCreatingSession"></textarea>
+                    </div>
+
+                    @if (_selectedProvider == AgentProvider.CustomCli)
+                    {
+                        <div class="rs-field">
+                            <label class="rs-label" for="rs-session-custom-cmd">Comando CLI personalizado</label>
+                            <input id="rs-session-custom-cmd"
+                                   data-testid="create-session-custom-cmd"
+                                   class="rs-input"
+                                   type="text"
+                                   placeholder="Ej. my-agent --stdio"
+                                   @bind="_customCommand"
+                                   @bind:event="oninput"
+                                   disabled="@_isCreatingSession" />
+                        </div>
+                    }
+
+                    <button type="submit"
+                            class="rs-btn-primary rs-btn-full"
+                            data-testid="create-session-submit"
+                            disabled="@_isCreatingSession">
+                        @(_isCreatingSession ? "Creando sesión..." : "Crear e iniciar sesión")
+                    </button>
+                </form>
+            </section>
+        </aside>
+    </div>
+</section>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    private IReadOnlyList<NodeInfoDto> _nodes = [];
+    private IReadOnlyList<AgentSessionDto> _sessions = [];
+    private bool _isLoading;
+    private bool _isCreatingSession;
+    private string? _loadError;
+    private bool _disposed;
+
+    private string _selectedNodeId = string.Empty;
+    private AgentProvider _selectedProvider = AgentProvider.Antigravity;
+    private string _workingDirectory = string.Empty;
+    private string _title = string.Empty;
+    private string _initialPrompt = string.Empty;
+    private string _customCommand = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_isLoading)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+
+        try
+        {
+            var nodesTask = StationClient.GetNodesAsync(_disposeCts.Token);
+            var sessionsTask = StationClient.GetSessionsAsync(_disposeCts.Token);
+
+            var nodes = await nodesTask ?? [];
+            var sessions = await sessionsTask ?? [];
+
+            _nodes = nodes;
+            _sessions = sessions
+                .OrderByDescending(s => s.UpdatedAtUtc)
+                .ToArray();
+
+            if (string.IsNullOrWhiteSpace(_selectedNodeId) && _nodes.Count > 0)
+            {
+                _selectedNodeId = (_nodes.FirstOrDefault(n => n.Status == NodeStatus.Online) ?? _nodes[0]).Id;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed while loading.
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void SelectNode(string nodeId)
+    {
+        _selectedNodeId = nodeId;
+    }
+
+    private async Task CreateSessionAsync()
+    {
+        if (_isCreatingSession)
+        {
+            return;
+        }
+
+        var nodeId = _selectedNodeId.Trim();
+        var workingDirectory = _workingDirectory.Trim();
+
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            FeedbackService.ShowWarning("Selecciona o ingresa un nodo de destino.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            FeedbackService.ShowWarning("Especifica un directorio de trabajo para la sesión.");
+            return;
+        }
+
+        _isCreatingSession = true;
+
+        try
+        {
+            var request = new CreateSessionRequest(
+                NodeId: nodeId,
+                Provider: _selectedProvider,
+                WorkingDirectory: workingDirectory,
+                Title: string.IsNullOrWhiteSpace(_title) ? null : _title.Trim(),
+                InitialPrompt: string.IsNullOrWhiteSpace(_initialPrompt) ? null : _initialPrompt.Trim(),
+                CustomCommand: _selectedProvider == AgentProvider.CustomCli && !string.IsNullOrWhiteSpace(_customCommand)
+                    ? _customCommand.Trim()
+                    : null);
+
+            var created = await StationClient.CreateSessionAsync(request, _disposeCts.Token);
+            FeedbackService.ShowSuccess($"Sesión '{created.Title ?? created.SessionId}' lista.");
+            NavigationManager.NavigateTo($"/session/{Uri.EscapeDataString(created.SessionId)}");
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Component disposed.
+        }
+        catch (Exception ex)
+        {
+            FeedbackService.ShowError($"No se pudo crear la sesión: {ex.Message}");
+        }
+        finally
+        {
+            _isCreatingSession = false;
+        }
+    }
+
+    private void HandleConnectionStateChanged(StationConnectionState state)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        StationClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

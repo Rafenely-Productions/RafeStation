@@ -1,8 +1,16 @@
 ﻿<Router AppAssembly="typeof(MauiProgram).Assembly"
-        AdditionalAssemblies="new[] { typeof(RafenelyMainLayout).Assembly }"
+        AdditionalAssemblies="AdditionalRouteAssemblies"
         NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
         <RouteView RouteData="routeData" DefaultLayout="typeof(RafenelyMainLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>
+
+@code {
+    private static readonly System.Reflection.Assembly[] AdditionalRouteAssemblies =
+    [
+        typeof(RafenelyMainLayout).Assembly,
+        typeof(RafeStation.Client.ServiceCollectionExtensions).Assembly
+    ];
+}

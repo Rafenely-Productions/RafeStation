@@ -36,6 +36,23 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
+    public void Client_ShouldNotReferenceHostOrMauiAssemblies()
+    {
+        var clientAssembly = Assembly.Load("RafeStation.Client");
+        var references = clientAssembly
+            .GetReferencedAssemblies()
+            .Select(r => r.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .ToArray();
+
+        Assert.DoesNotContain(references, name => string.Equals(name, "RafeStation.Host", StringComparison.Ordinal));
+        Assert.DoesNotContain(references, name => name!.StartsWith("Microsoft.Maui", StringComparison.Ordinal));
+        Assert.Contains("RafeStation.Contracts", references);
+        Assert.Contains("RafeStation.Core", references);
+        Assert.Contains("Rafenely.UI.Foundation", references);
+    }
+
+    [Fact]
     public async Task TestTooling_ShouldSupportSignalRClientBunitAndNSubstitute()
     {
         var serviceProvider = Substitute.For<IServiceProvider>();

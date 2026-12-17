@@ -61,6 +61,7 @@
     <ItemGroup>
         <ProjectReference Include="..\RafeStation.Contracts\RafeStation.Contracts.csproj" />
         <ProjectReference Include="..\RafeStation.Core\RafeStation.Core.csproj" />
+        <ProjectReference Include="..\RafeStation.Client\RafeStation.Client.csproj" />
         <ProjectReference Include="..\..\Rafenely.UI.Foundation\src\Rafenely.UI.Foundation\Rafenely.UI.Foundation.csproj" />
     </ItemGroup>
 
