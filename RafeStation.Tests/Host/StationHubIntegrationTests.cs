@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RafeStation.Contracts.Events;
 using RafeStation.Contracts.Nodes;
+using RafeStation.Contracts.Orchestration;
 using RafeStation.Contracts.RafenIA;
 using RafeStation.Contracts.Sessions;
 using RafeStation.Contracts.Terminal;
@@ -193,6 +194,71 @@ public sealed class StationHubIntegrationTests
         Assert.Equal("Hub Ubuntu ", rafenIAMessages[0].Content);
         Assert.Equal("operativo.", rafenIAMessages[1].Content);
         Assert.Equal("llama3.2:3b", rafenIAMessages[0].EngineUsed);
+    }
+
+    [Fact]
+    public async Task StationHub_WorkflowOrchestration_ShouldInitializeEnforceApprovalGateAndApproveOverSignalR()
+    {
+        var tempWorkspace = Path.Combine(Path.GetTempPath(), $"rafestation-hub-wf-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempWorkspace);
+
+        try
+        {
+            var docsDir = Path.Combine(tempWorkspace, "docs");
+            Directory.CreateDirectory(docsDir);
+            await File.WriteAllTextAsync(
+                Path.Combine(docsDir, "PLAN.md"),
+                """
+                ## Fase 1: Contratos
+                - [ ] Crear contratos
+                - [ ] Pruebas: Validar contratos
+                """);
+
+            await using var factory = new StationHostFactory();
+            await using var connection = CreateHubConnection(factory, accessToken: IntegrationToken);
+
+            await connection.StartAsync();
+
+            var initialized = await connection.InvokeAsync<WorkflowProgressDto>(
+                "InitializeWorkflow",
+                new InitializeWorkflowRequest(
+                    ProjectName: "HubWorkflowTest",
+                    WorkspacePath: tempWorkspace,
+                    BranchName: "feat/v2-agent-orchestrator"));
+
+            Assert.Equal(WorkflowState.WaitingApproval, initialized.State);
+            Assert.False(initialized.IsPlanApproved);
+            Assert.Single(initialized.Phases);
+
+            var loaded = await connection.InvokeAsync<WorkflowProgressDto>(
+                "GetWorkflowProgress",
+                tempWorkspace,
+                (string?)null);
+            Assert.Equal(initialized.WorkflowId, loaded.WorkflowId);
+
+            // Executing before approval must fail via HubException
+            var unapprovedEx = await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() =>
+                connection.InvokeAsync<WorkflowStepResultDto>(
+                    "ExecuteNextWorkflowPhase",
+                    new ExecuteWorkflowStepRequest(tempWorkspace)));
+            Assert.Contains("approved", unapprovedEx.Message, StringComparison.OrdinalIgnoreCase);
+
+            // Approve over SignalR
+            var approved = await connection.InvokeAsync<WorkflowProgressDto>(
+                "ApproveWorkflowPlan",
+                new ApproveWorkflowPlanRequest(tempWorkspace, "ricardoalgo"));
+
+            Assert.True(approved.IsPlanApproved);
+            Assert.Equal("ricardoalgo", approved.ApprovedBy);
+            Assert.Equal(WorkflowState.ExecutingPhase, approved.State);
+        }
+        finally
+        {
+            if (Directory.Exists(tempWorkspace))
+            {
+                Directory.Delete(tempWorkspace, recursive: true);
+            }
+        }
     }
 
     private static HubConnection CreateHubConnection(StationHostFactory factory, string? accessToken)
