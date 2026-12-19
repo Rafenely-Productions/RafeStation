@@ -65,14 +65,55 @@
     color: var(--rf-text-secondary);
 }
 
-.rs-select {
-    min-height: 36px;
-    padding: var(--rf-space-1) var(--rf-space-3);
+.rs-engine-selector {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rf-space-1);
+    padding: var(--rf-space-1);
     border-radius: var(--rf-radius-md);
     border: 1px solid var(--rf-border-strong);
     background-color: var(--rf-bg-input);
+}
+
+.rs-engine-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: var(--rf-space-1) var(--rf-space-3);
+    border-radius: var(--rf-radius-sm);
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--rf-text-secondary);
+    font-family: var(--rf-font-sans);
+    font-size: var(--rf-text-xs);
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        background-color var(--rf-transition-fast),
+        border-color var(--rf-transition-fast),
+        color var(--rf-transition-fast);
+}
+
+.rs-engine-option:hover:not(:disabled):not(.rs-engine-option--active) {
+    background-color: var(--rf-bg-surface-hover);
     color: var(--rf-text-primary);
-    font-size: var(--rf-text-sm);
+}
+
+.rs-engine-option:focus-visible {
+    outline: 2px solid var(--rf-border-focus);
+    outline-offset: 1px;
+}
+
+.rs-engine-option--active {
+    background-color: var(--rf-accent-subtle);
+    border-color: var(--rf-accent);
+    color: var(--rf-accent);
+}
+
+.rs-engine-option:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .rs-checkbox-label {
@@ -149,6 +190,12 @@
     font-weight: 600;
 }
 
+.rs-engine-badge--fallback {
+    border-color: var(--rf-warning-border);
+    background-color: var(--rf-warning-bg);
+    color: var(--rf-warning);
+}
+
 .rs-status-badge {
     padding: 2px var(--rf-space-2);
     border-radius: var(--rf-radius-full);
@@ -215,6 +262,24 @@
 }
 
 @media (max-width: 560px) {
+    .rs-rafenia-controls {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--rf-space-3);
+    }
+
+    .rs-control-field {
+        justify-content: space-between;
+    }
+
+    .rs-engine-selector {
+        flex: 1;
+    }
+
+    .rs-engine-option {
+        flex: 1;
+    }
+
     .rs-composer {
         flex-direction: column;
     }

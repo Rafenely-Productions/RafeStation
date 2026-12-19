@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using RafeStation.Core.Abstractions;
 using RafeStation.Core.Services;
 using RafeStation.Host.Services;
@@ -32,7 +33,16 @@ public static class HostServiceCollectionExtensions
         services.AddSingleton<INodeRegistry>(static sp => sp.GetRequiredService<InMemoryNodeRegistry>());
         services.AddSingleton<ITerminalRunner, ProcessTerminalRunner>();
 
-        services.AddHttpClient<IRafenIAService, OllamaRafenIAService>();
+        services.AddSingleton<IRafenIACloudCooldownTracker, RafenIACloudCooldownTracker>();
+        services.AddHttpClient<IRafenIALocalProvider, OllamaRafenIAService>();
+        services.AddSingleton<IRafenIACloudProvider, GeminiCliRafenIAProvider>();
+        services.AddTransient<RafenIARoutingOptions>(static sp =>
+        {
+            var hostOptions = sp.GetRequiredService<IOptions<HostOptions>>().Value;
+            var geminiOptions = hostOptions.GeminiCli ?? new GeminiCliOptions();
+            return new RafenIARoutingOptions(geminiOptions.GetEffectiveCooldown());
+        });
+        services.AddTransient<IRafenIAService, SmartRafenIAService>();
 
         services.AddSingleton<IAgentRuntime, AcpAgentRuntime>();
         services.AddSingleton<SessionOrchestrator>();

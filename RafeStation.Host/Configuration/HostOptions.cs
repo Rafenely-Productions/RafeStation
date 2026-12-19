@@ -51,6 +51,11 @@ public sealed class HostOptions
     public string DefaultOllamaModel { get; set; } = "llama3.2:3b";
 
     /// <summary>
+    /// Gets or sets configuration for the Gemini CLI cloud provider used by RafenIA.
+    /// </summary>
+    public GeminiCliOptions GeminiCli { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the executable path or command name for launching the Antigravity CLI (<c>agy</c>).
     /// </summary>
     public string AgyExecutablePath { get; set; } = "agy";

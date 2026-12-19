@@ -11,18 +11,19 @@ using HostOptions = RafeStation.Host.Configuration.HostOptions;
 namespace RafeStation.Host.Services;
 
 /// <summary>
-/// Streaming implementation of <see cref="IRafenIAService"/> backed by an Ollama HTTP API server.
+/// Streaming local RafenIA provider and <see cref="IRafenIAService"/> implementation backed by an Ollama HTTP API server.
 /// </summary>
-public sealed class OllamaRafenIAService : IRafenIAService
+public sealed class OllamaRafenIAService : IRafenIALocalProvider, IRafenIAService
 {
     internal const string RafenIASystemPrompt =
         "Eres RafenIA, el asistente técnico directo del ecosistema RafeStudios " +
         "(RafeStation, Rafenely.UI.Foundation, RafeNote y nodos Linux/macOS/Windows en .NET). " +
         "Responde de forma clara, precisa, pragmática y concisa, priorizando soluciones técnicas accionables.";
 
-    private const string RafeNoteContextAddendum =
+    internal const string RafeNoteContextAddendum =
         " El usuario solicitó considerar contexto de RafeNote cuando esté disponible.";
 
+    private const string DefaultFallbackModel = "llama3.2:3b";
     private const string OllamaPrefix = "ollama:";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -54,6 +55,21 @@ public sealed class OllamaRafenIAService : IRafenIAService
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
+
+    /// <inheritdoc />
+    public string ProviderId => "ollama";
+
+    /// <inheritdoc />
+    public string EngineLabel => FormatEngineLabel(GetDefaultModel());
+
+    /// <inheritdoc />
+    public bool IsEnabled => true;
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<RafenIAMessageDto> QueryAsync(
+        RafenIAQueryRequest request,
+        CancellationToken cancellationToken = default) =>
+        QueryStreamAsync(request, cancellationToken);
 
     /// <inheritdoc />
     public async IAsyncEnumerable<RafenIAMessageDto> QueryStreamAsync(
@@ -221,7 +237,8 @@ public sealed class OllamaRafenIAService : IRafenIAService
                         var role = string.IsNullOrWhiteSpace(chunk.Message?.Role)
                             ? "assistant"
                             : chunk.Message!.Role!;
-                        var engineUsed = string.IsNullOrWhiteSpace(chunk.Model) ? model : chunk.Model;
+                        var engineUsed = FormatEngineLabel(
+                            string.IsNullOrWhiteSpace(chunk.Model) ? model : chunk.Model);
 
                         yield return new RafenIAMessageDto(
                             Role: role,
@@ -289,20 +306,35 @@ public sealed class OllamaRafenIAService : IRafenIAService
         }
     }
 
+    private string GetDefaultModel() =>
+        string.IsNullOrWhiteSpace(_options.Value.DefaultOllamaModel)
+            ? DefaultFallbackModel
+            : _options.Value.DefaultOllamaModel.Trim();
+
     private string ResolveModel(string? preferredEngine)
     {
-        var raw = !string.IsNullOrWhiteSpace(preferredEngine)
-            ? preferredEngine.Trim()
-            : string.IsNullOrWhiteSpace(_options.Value.DefaultOllamaModel)
-                ? "llama3.2:3b"
-                : _options.Value.DefaultOllamaModel.Trim();
-
-        if (raw.StartsWith(OllamaPrefix, StringComparison.OrdinalIgnoreCase) && raw.Length > OllamaPrefix.Length)
+        if (!string.IsNullOrWhiteSpace(preferredEngine))
         {
-            return raw[OllamaPrefix.Length..].Trim();
+            var trimmed = preferredEngine.Trim();
+            if (trimmed.StartsWith(OllamaPrefix, StringComparison.OrdinalIgnoreCase) && trimmed.Length > OllamaPrefix.Length)
+            {
+                var explicitModel = trimmed[OllamaPrefix.Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(explicitModel))
+                {
+                    return explicitModel;
+                }
+            }
         }
 
-        return raw;
+        return GetDefaultModel();
+    }
+
+    internal static string FormatEngineLabel(string model)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(model) ? DefaultFallbackModel : model.Trim();
+        return trimmed.StartsWith(OllamaPrefix, StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : $"{OllamaPrefix}{trimmed}";
     }
 
     private bool TryBuildEndpointUri(string relativePath, out Uri? uri)
@@ -323,7 +355,7 @@ public sealed class OllamaRafenIAService : IRafenIAService
         new(
             Role: "system",
             Content: errorMessage,
-            EngineUsed: model,
+            EngineUsed: FormatEngineLabel(model),
             TimestampUtc: _timeProvider.GetUtcNow());
 
     private sealed record OllamaChatRequest(
