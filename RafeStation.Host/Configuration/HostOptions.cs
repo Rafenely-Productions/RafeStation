@@ -66,6 +66,12 @@ public sealed class HostOptions
     public string DefaultWorkingDirectory { get; set; } = Environment.CurrentDirectory;
 
     /// <summary>
+    /// Gets or sets an optional filesystem path to the shared RafeStudios Blueprints repository
+    /// used as a fallback source for agent role prompt files (<c>roles/&lt;roleId&gt;.md</c>).
+    /// </summary>
+    public string? BlueprintsPath { get; set; }
+
+    /// <summary>
     /// Resolves the effective display name for this host node.
     /// </summary>
     /// <returns>A non-empty node display name.</returns>

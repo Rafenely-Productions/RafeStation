@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.SignalR;
 using RafeStation.Contracts.Events;
 using RafeStation.Contracts.Nodes;
+using RafeStation.Contracts.Orchestration;
 using RafeStation.Contracts.RafenIA;
 using RafeStation.Contracts.Sessions;
 using RafeStation.Contracts.Terminal;
@@ -12,14 +13,17 @@ namespace RafeStation.Host.Hubs;
 
 /// <summary>
 /// Real-time ASP.NET Core SignalR hub exposing node discovery, agent session orchestration,
-/// streaming remote terminal execution, and streaming RafenIA queries at <c>/hubs/station</c>.
+/// deterministic workflow orchestration, streaming remote terminal execution, and streaming RafenIA queries at <c>/hubs/station</c>.
 /// </summary>
 public sealed class StationHub : Hub
 {
+    private const string DefaultProgressRelativePath = ".agent/state/progress.json";
+
     private readonly INodeRegistry _nodeRegistry;
     private readonly SessionOrchestrator _sessionOrchestrator;
     private readonly ITerminalRunner _terminalRunner;
     private readonly IRafenIAService _rafenIAService;
+    private readonly IWorkflowOrchestrator _workflowOrchestrator;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StationHub"/> class.
@@ -28,21 +32,25 @@ public sealed class StationHub : Hub
     /// <param name="sessionOrchestrator">Core orchestrator managing agent sessions and permissions.</param>
     /// <param name="terminalRunner">Runner for streaming remote terminal commands.</param>
     /// <param name="rafenIAService">Streaming assistant service for RafenIA queries.</param>
+    /// <param name="workflowOrchestrator">Deterministic workflow orchestrator coordinating plan-driven phases and roles.</param>
     public StationHub(
         INodeRegistry nodeRegistry,
         SessionOrchestrator sessionOrchestrator,
         ITerminalRunner terminalRunner,
-        IRafenIAService rafenIAService)
+        IRafenIAService rafenIAService,
+        IWorkflowOrchestrator workflowOrchestrator)
     {
         ArgumentNullException.ThrowIfNull(nodeRegistry);
         ArgumentNullException.ThrowIfNull(sessionOrchestrator);
         ArgumentNullException.ThrowIfNull(terminalRunner);
         ArgumentNullException.ThrowIfNull(rafenIAService);
+        ArgumentNullException.ThrowIfNull(workflowOrchestrator);
 
         _nodeRegistry = nodeRegistry;
         _sessionOrchestrator = sessionOrchestrator;
         _terminalRunner = terminalRunner;
         _rafenIAService = rafenIAService;
+        _workflowOrchestrator = workflowOrchestrator;
     }
 
     /// <summary>
@@ -183,4 +191,116 @@ public sealed class StationHub : Hub
     /// <returns>A read-only list of available engine identifiers.</returns>
     public Task<IReadOnlyList<string>> GetRafenIAEngines() =>
         _rafenIAService.GetAvailableEnginesAsync(Context.ConnectionAborted);
+
+    /// <summary>
+    /// Initializes a deterministic plan-driven workflow and persists its initial progress state.
+    /// </summary>
+    /// <param name="request">Workflow initialization parameters.</param>
+    /// <returns>The persisted <see cref="WorkflowProgressDto"/> snapshot.</returns>
+    /// <exception cref="HubException">Thrown when initialization, plan parsing, or persistence fails.</exception>
+    public async Task<WorkflowProgressDto> InitializeWorkflow(InitializeWorkflowRequest request)
+    {
+        var result = await _workflowOrchestrator.InitializeAsync(request, Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Retrieves the persisted progress snapshot for a workflow workspace.
+    /// </summary>
+    /// <param name="workspacePath">Root filesystem path of the project workspace.</param>
+    /// <param name="progressRelativePath">Optional workspace-relative progress file path. Defaults to <c>.agent/state/progress.json</c>.</param>
+    /// <returns>The persisted <see cref="WorkflowProgressDto"/> snapshot.</returns>
+    /// <exception cref="HubException">Thrown when the progress file cannot be found or loaded.</exception>
+    public async Task<WorkflowProgressDto> GetWorkflowProgress(
+        string workspacePath,
+        string? progressRelativePath = null)
+    {
+        var effectivePath = string.IsNullOrWhiteSpace(progressRelativePath)
+            ? DefaultProgressRelativePath
+            : progressRelativePath;
+
+        var result = await _workflowOrchestrator.GetProgressAsync(
+            workspacePath,
+            effectivePath,
+            Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Records explicit human approval of a workflow plan so phased execution can begin.
+    /// </summary>
+    /// <param name="request">Plan approval request.</param>
+    /// <returns>The updated <see cref="WorkflowProgressDto"/> snapshot.</returns>
+    /// <exception cref="HubException">Thrown when the workflow cannot be approved.</exception>
+    public async Task<WorkflowProgressDto> ApproveWorkflowPlan(ApproveWorkflowPlanRequest request)
+    {
+        var result = await _workflowOrchestrator.ApprovePlanAsync(request, Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Executes the next pending or failed phase of an approved workflow in a clean agent session.
+    /// </summary>
+    /// <param name="request">Step execution request.</param>
+    /// <returns>The <see cref="WorkflowStepResultDto"/> outcome and updated progress snapshot.</returns>
+    /// <exception cref="HubException">Thrown when preconditions fail or the workflow is blocked or unapproved.</exception>
+    public async Task<WorkflowStepResultDto> ExecuteNextWorkflowPhase(ExecuteWorkflowStepRequest request)
+    {
+        var result = await _workflowOrchestrator.ExecuteNextPhaseAsync(request, Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Executes the independent read-only review role in a clean agent session once all phases have completed.
+    /// </summary>
+    /// <param name="request">Review execution request.</param>
+    /// <returns>The <see cref="WorkflowStepResultDto"/> review outcome and updated progress snapshot.</returns>
+    /// <exception cref="HubException">Thrown when preconditions fail or the workflow is not ready for review.</exception>
+    public async Task<WorkflowStepResultDto> RunWorkflowReview(ExecuteWorkflowStepRequest request)
+    {
+        var result = await _workflowOrchestrator.RunReviewAsync(request, Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Dispatches any registered custom role prompt (for example <c>05-improver</c>) in a clean agent session.
+    /// </summary>
+    /// <param name="request">Custom role dispatch request.</param>
+    /// <returns>The <see cref="WorkflowStepResultDto"/> execution outcome.</returns>
+    /// <exception cref="HubException">Thrown when role validation, loading, or runtime resolution fails.</exception>
+    public async Task<WorkflowStepResultDto> DispatchWorkflowRole(DispatchCustomRoleRequest request)
+    {
+        var result = await _workflowOrchestrator.DispatchRoleAsync(request, Context.ConnectionAborted);
+        if (result.IsFailure)
+        {
+            throw new HubException(result.Error);
+        }
+
+        return result.Value;
+    }
 }

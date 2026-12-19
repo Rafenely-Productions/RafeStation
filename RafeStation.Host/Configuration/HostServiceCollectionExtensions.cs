@@ -47,6 +47,12 @@ public static class HostServiceCollectionExtensions
         services.AddSingleton<IAgentRuntime, AcpAgentRuntime>();
         services.AddSingleton<SessionOrchestrator>();
 
+        services.AddSingleton<IWorkflowPlanParser, MarkdownPlanParser>();
+        services.AddSingleton<IWorkflowPlanReader, FileWorkflowPlanReader>();
+        services.AddSingleton<IWorkflowProgressStore, FileWorkflowProgressStore>();
+        services.AddSingleton<IRolePromptLoader, FileRolePromptLoader>();
+        services.AddSingleton<IWorkflowOrchestrator, DeterministicWorkflowOrchestrator>();
+
         services.AddSignalR();
 
         return services;
