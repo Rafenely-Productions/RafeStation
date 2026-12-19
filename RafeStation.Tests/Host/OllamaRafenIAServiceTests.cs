@@ -66,9 +66,47 @@ public sealed class OllamaRafenIAServiceTests
         Assert.Equal(2, messages.Count);
         Assert.Equal("assistant", messages[0].Role);
         Assert.Equal("Hola ", messages[0].Content);
-        Assert.Equal("llama3.2:3b", messages[0].EngineUsed);
+        Assert.Equal("ollama:llama3.2:3b", messages[0].EngineUsed);
         Assert.Equal("desde RafenIA.", messages[1].Content);
         Assert.Equal(BaseUtc, messages[0].TimestampUtc);
+    }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("local")]
+    [InlineData("ollama")]
+    public async Task QueryAsync_WithRoutingModeAsPreferredEngine_ShouldUseDefaultModelAndPrefixEngineLabel(
+        string routingMode)
+    {
+        string? requestedModel = null;
+
+        var handler = new StubHttpMessageHandler(async (request, ct) =>
+        {
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            requestedModel = doc.RootElement.GetProperty("model").GetString();
+
+            var jsonl = "{\"model\":\"llama3.2:3b\",\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"done\":true}";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(jsonl, Encoding.UTF8, "application/x-ndjson")
+            };
+        });
+
+        var service = CreateService(handler);
+        Assert.Equal("ollama", service.ProviderId);
+        Assert.Equal("ollama:llama3.2:3b", service.EngineLabel);
+        Assert.True(service.IsEnabled);
+
+        var messages = new List<RafenIAMessageDto>();
+        await foreach (var message in service.QueryAsync(new RafenIAQueryRequest("Ping", PreferredEngine: routingMode)))
+        {
+            messages.Add(message);
+        }
+
+        Assert.Equal("llama3.2:3b", requestedModel);
+        var reply = Assert.Single(messages);
+        Assert.Equal("ollama:llama3.2:3b", reply.EngineUsed);
     }
 
     [Fact]

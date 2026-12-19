@@ -25,18 +25,26 @@
 
     <div class="rs-rafenia-controls">
         <div class="rs-control-field">
-            <label class="rs-label" for="rs-rafenia-engine">Motor</label>
-            <select id="rs-rafenia-engine"
-                    class="rs-select"
-                    data-testid="rafenia-engine-select"
-                    @bind="_preferredEngine"
-                    disabled="@_isStreaming">
-                <option value="">Automático</option>
-                @foreach (var engine in _availableEngines)
+            <span class="rs-label" id="rs-rafenia-engine-label">Motor</span>
+            <div class="rs-engine-selector"
+                 role="radiogroup"
+                 aria-labelledby="rs-rafenia-engine-label"
+                 data-testid="rafenia-engine-selector">
+                @foreach (var option in EngineModeOptions)
                 {
-                    <option value="@engine">@engine</option>
+                    var isSelected = _selectedMode == option.Mode;
+                    <button type="button"
+                            role="radio"
+                            aria-checked="@(isSelected ? "true" : "false")"
+                            class="rs-engine-option @(isSelected ? "rs-engine-option--active" : string.Empty)"
+                            data-testid="@option.TestId"
+                            data-engine-mode="@option.WireValue"
+                            disabled="@_isStreaming"
+                            @onclick="@(() => SelectEngineMode(option.Mode))">
+                        @option.Label
+                    </button>
                 }
-            </select>
+            </div>
         </div>
 
         <label class="rs-checkbox-label">
@@ -68,7 +76,10 @@
                         <div class="rs-chat-badges">
                             @if (!message.IsUser && !string.IsNullOrWhiteSpace(message.EngineUsed))
                             {
-                                <span class="rs-engine-badge" data-testid="rafenia-engine-badge">
+                                var isFallback = RafenIAEngineModes.IsFallbackEngine(message.EngineUsed);
+                                <span class="rs-engine-badge @(isFallback ? "rs-engine-badge--fallback" : string.Empty)"
+                                      data-testid="rafenia-engine-badge"
+                                      data-fallback="@(isFallback ? "true" : "false")">
                                     @message.EngineUsed
                                 </span>
                             }
@@ -123,35 +134,37 @@
 </section>
 
 @code {
+    private static readonly EngineModeOption[] EngineModeOptions =
+    [
+        new(RafenIAEngineMode.Auto, "Auto", RafenIAEngineModes.Auto, "rafenia-engine-auto"),
+        new(RafenIAEngineMode.Local, "Local", RafenIAEngineModes.Local, "rafenia-engine-local"),
+        new(RafenIAEngineMode.Cloud, "Cloud", RafenIAEngineModes.Cloud, "rafenia-engine-cloud")
+    ];
+
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly List<ChatMessage> _messages = [];
 
-    private IReadOnlyList<string> _availableEngines = [];
     private CancellationTokenSource? _turnCts;
-    private string _preferredEngine = string.Empty;
+    private RafenIAEngineMode _selectedMode = RafenIAEngineMode.Auto;
     private bool _includeRafeNoteContext;
     private string _prompt = string.Empty;
     private bool _isStreaming;
     private bool _disposed;
 
     /// <inheritdoc />
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         StationClient.ConnectionStateChanged += HandleConnectionStateChanged;
-        await LoadEnginesAsync();
     }
 
-    private async Task LoadEnginesAsync()
+    private void SelectEngineMode(RafenIAEngineMode mode)
     {
-        try
+        if (_isStreaming)
         {
-            var engines = await StationClient.GetRafenIAEnginesAsync(_disposeCts.Token);
-            _availableEngines = engines ?? [];
+            return;
         }
-        catch
-        {
-            // Engine listing is optional; "Automático" remains available.
-        }
+
+        _selectedMode = mode;
     }
 
     private async Task SendQueryAsync()
@@ -184,7 +197,7 @@
         {
             var request = new RafenIAQueryRequest(
                 Prompt: prompt,
-                PreferredEngine: string.IsNullOrWhiteSpace(_preferredEngine) ? null : _preferredEngine.Trim(),
+                PreferredEngine: RafenIAEngineModes.ToWireValue(_selectedMode),
                 IncludeRafeNoteContext: _includeRafeNoteContext);
 
             await foreach (var chunk in StationClient
@@ -286,6 +299,12 @@
         _disposeCts.Cancel();
         _disposeCts.Dispose();
     }
+
+    private sealed record EngineModeOption(
+        RafenIAEngineMode Mode,
+        string Label,
+        string WireValue,
+        string TestId);
 
     private sealed class ChatMessage
     {
